@@ -1,5 +1,14 @@
 # Changelog
 
+## [v1.24.6](https://github.com/k1LoW/deck/compare/v1.24.5...v1.24.6) - 2026-12-04
+
+### Fix bug 🐛
+- Compare bool config values in content diffs by @draarivpatel-ui in https://github.com/k1LoW/deck/pull/575
+- fix: write only the response body in Export by @ik11235 in https://github.com/k1LoW/deck/pull/576
+### Other Changes
+- chore(deps): bump the dependencies group with 4 updates by @dependabot[bot] in https://github.com/k1LoW/deck/pull/574
+- chore(deps): bump the dependencies group with 3 updates by @dependabot[bot] in https://github.com/k1LoW/deck/pull/573
+
 ## [v1.24.5](https://github.com/k1LoW/deck/compare/v1.24.4...v1.24.5) - 2026-11-18
 
 ### Other Changes
