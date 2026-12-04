@@ -208,11 +208,12 @@ func (d *Deck) Export(ctx context.Context, w io.Writer) (err error) {
 	defer func() {
 		err = errors.WithStack(err)
 	}()
-	req, err := d.driveSrv.Files.Export(d.id, "application/pdf").Context(ctx).Download()
+	res, err := d.driveSrv.Files.Export(d.id, "application/pdf").Context(ctx).Download()
 	if err != nil {
 		return err
 	}
-	if err := req.Write(w); err != nil {
+	defer res.Body.Close()
+	if _, err := io.Copy(w, res.Body); err != nil {
 		return fmt.Errorf("unable to create PDF file: %w", err)
 	}
 	return nil

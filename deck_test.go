@@ -1,9 +1,15 @@
 package deck
 
 import (
+	"bytes"
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"google.golang.org/api/drive/v3"
+	"google.golang.org/api/option"
 	"google.golang.org/api/slides/v1"
 )
 
@@ -303,5 +309,36 @@ func TestValidateLayouts(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestExport(t *testing.T) {
+	t.Parallel()
+
+	const pdf = "%PDF-1.4\ndummy\n%%EOF\n"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/files/presentation/export") {
+			t.Errorf("unexpected path: %s", r.URL.Path)
+		}
+		if got := r.URL.Query().Get("mimeType"); got != "application/pdf" {
+			t.Errorf("unexpected mimeType: %s", got)
+		}
+		w.Header().Set("Content-Type", "application/pdf")
+		_, _ = w.Write([]byte(pdf))
+	}))
+	t.Cleanup(server.Close)
+	driveSrv, err := drive.NewService(context.Background(),
+		option.WithEndpoint(server.URL+"/"), option.WithHTTPClient(server.Client()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &Deck{id: "presentation", driveSrv: driveSrv}
+
+	var buf bytes.Buffer
+	if err := d.Export(context.Background(), &buf); err != nil {
+		t.Fatal(err)
+	}
+	if got := buf.String(); got != pdf {
+		t.Errorf("Export() wrote %q, want only the response body %q", got, pdf)
 	}
 }
