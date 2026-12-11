@@ -497,7 +497,7 @@ func TestRenderTableSkipsParagraphStyleForEmptyCells(t *testing.T) {
 		}},
 		{Cells: []*TableCell{
 			{Fragments: []*Fragment{{Value: "1"}}},
-			{Fragments: []*Fragment{}},
+			{Alignment: "START", Fragments: []*Fragment{}},
 		}},
 	}}
 

@@ -464,6 +464,9 @@ func (d *Deck) renderTable(table *Table) *tableRender {
 			}
 
 			if text.String() == "" {
+				// A textless Slides cell has no paragraph, so its alignment reads back as "".
+				// Keeping the Markdown default here would make unchanged tables compare unequal.
+				renderedCell.Alignment = ""
 				continue
 			}
 
