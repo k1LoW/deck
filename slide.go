@@ -1,6 +1,10 @@
 package deck
 
-import "strings"
+import (
+	"strings"
+
+	"google.golang.org/api/slides/v1"
+)
 
 type Slides []*Slide
 
@@ -23,6 +27,9 @@ type Slide struct {
 
 	// Resolve table styles once, then reuse the result for comparison and API requests.
 	renderedTables []*tableRender
+	// Tables as read from Google Slides, parallel to Tables.
+	// Table keeps only what Markdown can express, so template text styles are compared against these.
+	slidesTables []*slides.Table
 }
 
 // Body represents the content body of a slide.

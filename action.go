@@ -528,6 +528,7 @@ func copySlide(slide *Slide) *Slide {
 	copied.new = slide.new
 	copied.delete = slide.delete
 	copied.renderedTables = slide.renderedTables
+	copied.slidesTables = slide.slidesTables
 
 	return copied
 }

@@ -25,6 +25,7 @@ func (s *Slide) Equal(other *Slide) bool {
 		imagesEquivalent(s.Images, other.Images) &&
 		blockQuotesEqual(s.BlockQuotes, other.BlockQuotes) &&
 		tablesEqual(s.tablesForComparison(), other.tablesForComparison()) &&
+		s.tableTextStylesMatch(other) &&
 		s.SpeakerNote == other.SpeakerNote
 }
 
@@ -33,6 +34,16 @@ func (s *Slide) tablesForComparison() []*Table {
 		return tableRenderContents(s.renderedTables)
 	}
 	return s.Tables
+}
+
+func (s *Slide) tableTextStylesMatch(other *Slide) bool {
+	switch {
+	case s.slidesTables != nil && other.renderedTables != nil:
+		return tableTextStylesMatch(s.slidesTables, other.renderedTables)
+	case other.slidesTables != nil && s.renderedTables != nil:
+		return tableTextStylesMatch(other.slidesTables, s.renderedTables)
+	}
+	return true
 }
 
 func bodiesEqual(bodies1, bodies2 []*Body) bool {
