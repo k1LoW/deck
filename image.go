@@ -183,38 +183,17 @@ func (i *Image) SetLink(link string) {
 	i.link = link
 }
 
-func (i *Image) Equivalent(ii *Image) bool {
-	if i == nil || ii == nil {
-		return false
+// Link returns the external link associated with the image.
+func (i *Image) Link() string {
+	if i == nil {
+		return ""
 	}
-	if i.mimeType != ii.mimeType {
-		return false
-	}
-	if i.link != ii.link {
-		return false
-	}
-	if i.Checksum() == ii.Checksum() {
-		return true
-	}
+	return i.link
+}
 
-	// Images are compressed on the Google Slides side (especially JPEG, large images),
-	// so we use Perceptual Hashing for comparison
-	aHash, err := i.PHash()
-	if err != nil {
-		return false
-	}
-	bHash, err := ii.PHash()
-	if err != nil {
-		return false
-	}
-	distance, err := aHash.Distance(bHash)
-	if err != nil {
-		return false
-	}
-	if distance < 5 { // threshold for similarity
-		return true
-	}
-	return false
+func (i *Image) Equivalent(ii *Image) bool {
+	_, ok := i.distance(ii)
+	return ok
 }
 
 func (i *Image) Checksum() uint32 {
@@ -365,6 +344,45 @@ func (i *Image) IsUploadNeeded() bool {
 	i.uploadMutex.RLock()
 	defer i.uploadMutex.RUnlock()
 	return i.uploadState == uploadStateNotStarted && i.webContentLink == ""
+}
+
+// distance reports how far apart two equivalent images are. It is 0 when their data is identical, and otherwise
+// grows with the perceptual hash distance. ok is false when the images are not equivalent.
+// Equivalent alone cannot tell two similar images apart, such as code blocks that differ by a line,
+// so callers pairing images use the distance to prefer the closest one.
+func (i *Image) distance(ii *Image) (_ int, ok bool) {
+	if i == nil || ii == nil {
+		return 0, false
+	}
+	if i.mimeType != ii.mimeType {
+		return 0, false
+	}
+	if i.link != ii.link {
+		return 0, false
+	}
+	if i.Checksum() == ii.Checksum() {
+		return 0, true
+	}
+
+	// Images are compressed on the Google Slides side (especially JPEG, large images),
+	// so we use Perceptual Hashing for comparison
+	aHash, err := i.PHash()
+	if err != nil {
+		return 0, false
+	}
+	bHash, err := ii.PHash()
+	if err != nil {
+		return 0, false
+	}
+	distance, err := aHash.Distance(bHash)
+	if err != nil {
+		return 0, false
+	}
+	if distance < 5 { // threshold for similarity
+		// Shifted by one so that only identical data scores 0.
+		return distance + 1, true
+	}
+	return 0, false
 }
 
 func (i *Image) codeBlock() bool {

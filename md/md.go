@@ -967,6 +967,12 @@ func contentEqual(old, new *Content) bool {
 	if !jsonEqual(old.CodeBlocks, new.CodeBlocks) {
 		return false
 	}
+	// imagePos is kept out of JSON, and moving a code block across a Markdown image changes only it.
+	if !slices.EqualFunc(old.CodeBlocks, new.CodeBlocks, func(a, b *CodeBlock) bool {
+		return a.imagePos == b.imagePos
+	}) {
+		return false
+	}
 
 	// Compare bodies
 	if !jsonEqual(old.Bodies, new.Bodies) {
@@ -978,23 +984,25 @@ func contentEqual(old, new *Content) bool {
 		if len(old.Images) != len(new.Images) {
 			return false
 		}
-		var imageChecksums1 []uint32
-		var imageChecksums2 []uint32
+		type imageKey struct {
+			checksum uint32
+			link     string
+		}
+		var images1 []imageKey
+		var images2 []imageKey
 		for _, img := range old.Images {
 			if img == nil {
 				continue // Skip nil images
 			}
-			imageChecksums1 = append(imageChecksums1, img.Checksum())
+			images1 = append(images1, imageKey{img.Checksum(), img.Link()})
 		}
 		for _, img := range new.Images {
 			if img == nil {
 				continue // Skip nil images
 			}
-			imageChecksums2 = append(imageChecksums2, img.Checksum())
+			images2 = append(images2, imageKey{img.Checksum(), img.Link()})
 		}
-		slices.Sort(imageChecksums1)
-		slices.Sort(imageChecksums2)
-		if !slices.Equal(imageChecksums1, imageChecksums2) {
+		if !slices.Equal(images1, images2) {
 			return false
 		}
 	}

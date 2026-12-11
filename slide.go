@@ -30,6 +30,9 @@ type Slide struct {
 	// Tables as read from Google Slides, parallel to Tables, with nil for tables deck did not create.
 	// Table keeps only what Markdown can express, so template text styles are compared against these.
 	slidesTables []*slides.Table
+	// The number of leading Images that were read from image placeholders, set only on slides read from Google Slides.
+	placedImages        int
+	imagePlacementKnown bool
 }
 
 // Body represents the content body of a slide.
