@@ -630,10 +630,10 @@ func generateUpdateActions(before, after Slides, mapping map[int]int) []*action 
 			continue
 		}
 
-		// Generate update action if similarity is less than 500
+		// Generate update action if similarity is less than 500 or the table text no longer carries the template styles
 		// Include .new slides if they are mapped to specific after slides
 		score := getSimilarity(beforeSlide, afterSlide)
-		if score < 500 {
+		if score < 500 || !beforeSlide.tableTextStylesMatch(afterSlide) {
 			actions = append(actions, &action{
 				actionType: actionTypeUpdate,
 				index:      beforeIdx,

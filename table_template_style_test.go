@@ -90,6 +90,24 @@ func TestTemplateTextStyleChangeUpdatesTable(t *testing.T) {
 			} else if len(actions) != 0 {
 				t.Fatalf("unchanged template produced actions: %v", toActionLogs(actions))
 			}
+
+			rendered := &Slide{Tables: []*Table{table}, renderedTables: d.renderTables([]*Table{table})}
+			if got := getSimilarity(before[0], rendered); got != 500 {
+				t.Fatalf("similarity with unchanged Markdown: got %d, want 500 so that slide pairing is unaffected", got)
+			}
+
+			notDeckCreated := Slides{convertToSlide(&slides.Page{PageElements: []*slides.PageElement{{
+				ObjectId: "table", Description: "edited alt text", Table: current,
+			}}}, nil)}
+			actions, err = generateActionsWithTableStyles(notDeckCreated, after, func(_ int, tables []*Table) []*tableRender {
+				return d.renderTables(tables)
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(actions) != 0 {
+				t.Fatalf("table not created by deck produced actions: %v", toActionLogs(actions))
+			}
 		})
 	}
 }

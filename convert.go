@@ -84,7 +84,9 @@ func convertToSlide(p *slides.Page, layoutObjectIdMap map[string]*slides.Page) *
 			table := convertSlidesToTable(element.Table)
 			if table != nil {
 				tables = append(tables, table)
-				slidesTables = append(slidesTables, element.Table)
+				if element.Description == descriptionTableFromMarkdown {
+					slidesTables = append(slidesTables, element.Table)
+				}
 			}
 		}
 	}

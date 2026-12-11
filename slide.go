@@ -27,7 +27,7 @@ type Slide struct {
 
 	// Resolve table styles once, then reuse the result for comparison and API requests.
 	renderedTables []*tableRender
-	// Tables as read from Google Slides, parallel to Tables.
+	// Deck-created tables as read from Google Slides, in the same order handleTableUpdates compares them.
 	// Table keeps only what Markdown can express, so template text styles are compared against these.
 	slidesTables []*slides.Table
 }

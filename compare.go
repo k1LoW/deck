@@ -25,7 +25,6 @@ func (s *Slide) Equal(other *Slide) bool {
 		imagesEquivalent(s.Images, other.Images) &&
 		blockQuotesEqual(s.BlockQuotes, other.BlockQuotes) &&
 		tablesEqual(s.tablesForComparison(), other.tablesForComparison()) &&
-		s.tableTextStylesMatch(other) &&
 		s.SpeakerNote == other.SpeakerNote
 }
 
@@ -36,6 +35,8 @@ func (s *Slide) tablesForComparison() []*Table {
 	return s.Tables
 }
 
+// tableTextStylesMatch is kept out of Equal because Equal drives slide pairing,
+// and a template-only style change must restyle the table without moving which slides pair up.
 func (s *Slide) tableTextStylesMatch(other *Slide) bool {
 	switch {
 	case s.slidesTables != nil && other.renderedTables != nil:
