@@ -464,6 +464,9 @@ func (d *Deck) renderTable(table *Table) *tableRender {
 			}
 
 			if text.String() == "" {
+				// A textless Slides cell has no paragraph, so its alignment reads back as "".
+				// Keeping the Markdown default here would make unchanged tables compare unequal.
+				renderedCell.Alignment = ""
 				continue
 			}
 
@@ -637,7 +640,8 @@ func (d *Deck) applyTableCellStyles(tableObjectID string, table *Table) []*slide
 			}
 
 			// Apply paragraph style (horizontal alignment)
-			if cellStyle.ParagraphStyle != nil && cellStyle.ParagraphStyle.Alignment != "" {
+			// The API rejects UpdateParagraphStyle on a cell with no text, so empty cells are skipped.
+			if cellStyle.ParagraphStyle != nil && cellStyle.ParagraphStyle.Alignment != "" && tableCellHasText(table, rowIdx, colIdx) {
 				requests = append(requests, &slides.Request{
 					UpdateParagraphStyle: &slides.UpdateParagraphStyleRequest{
 						ObjectId: tableObjectID,
@@ -883,5 +887,21 @@ func hasTableContent(table *slides.Table) bool {
 		}
 	}
 
+	return false
+}
+
+func tableCellHasText(table *Table, rowIdx, colIdx int) bool {
+	if rowIdx >= len(table.Rows) || table.Rows[rowIdx] == nil {
+		return false
+	}
+	row := table.Rows[rowIdx]
+	if colIdx >= len(row.Cells) || row.Cells[colIdx] == nil {
+		return false
+	}
+	for _, f := range row.Cells[colIdx].Fragments {
+		if f.Value != "" {
+			return true
+		}
+	}
 	return false
 }

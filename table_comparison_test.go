@@ -482,3 +482,40 @@ func TestTableRenderUnsupportedRequest(t *testing.T) {
 		t.Fatal("unsupported render request must fail explicitly")
 	}
 }
+
+func TestRenderTableSkipsParagraphStyleForEmptyCells(t *testing.T) {
+	d := &Deck{tableStyle: &TableStyle{
+		HeaderFirstCol:  &TableCellStyle{ParagraphStyle: &slides.ParagraphStyle{Alignment: "CENTER"}},
+		HeaderOtherCols: &TableCellStyle{ParagraphStyle: &slides.ParagraphStyle{Alignment: "CENTER"}},
+		DataFirstCol:    &TableCellStyle{ParagraphStyle: &slides.ParagraphStyle{Alignment: "CENTER"}},
+		DataOtherCols:   &TableCellStyle{ParagraphStyle: &slides.ParagraphStyle{Alignment: "CENTER"}},
+	}}
+	table := &Table{Rows: []*TableRow{
+		{Cells: []*TableCell{
+			{IsHeader: true, Fragments: []*Fragment{{Value: "A"}}},
+			{IsHeader: true, Fragments: []*Fragment{{Value: "B"}}},
+		}},
+		{Cells: []*TableCell{
+			{Fragments: []*Fragment{{Value: "1"}}},
+			{Alignment: "START", Fragments: []*Fragment{}},
+		}},
+	}}
+
+	rendered := d.renderTable(table)
+
+	var got [][2]int64
+	for _, r := range rendered.requests {
+		if r.UpdateParagraphStyle == nil {
+			continue
+		}
+		loc := r.UpdateParagraphStyle.CellLocation
+		got = append(got, [2]int64{loc.RowIndex, loc.ColumnIndex})
+	}
+	want := [][2]int64{{0, 0}, {0, 1}, {1, 0}}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("paragraph style cell locations mismatch (-want +got):\n%s", diff)
+	}
+	if a := rendered.content.Rows[1].Cells[1].Alignment; a != "" {
+		t.Errorf("empty cell alignment = %q, want empty", a)
+	}
+}
