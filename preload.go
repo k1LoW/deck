@@ -153,6 +153,29 @@ func (d *Deck) preloadCurrentImages(ctx context.Context, actions []*action) (map
 	return result, nil
 }
 
+// imagesKeptOnSlide reports which images of the action's slide prepareToApplyPage will leave as they are,
+// so that only the images it places get uploaded.
+func (d *Deck) imagesKeptOnSlide(action *action, current *currentImageData) []bool {
+	keep := make([]bool, len(action.slide.Images))
+	if action.actionType != actionTypeUpdate || current == nil || action.index >= len(d.presentation.Slides) {
+		return keep
+	}
+	page := d.presentation.Slides[action.index]
+	layout, ok := d.layoutMap()[action.slide.Layout]
+	if !ok || page.SlideProperties == nil || page.SlideProperties.LayoutObjectId != layout.ObjectId {
+		// A layout change replaces the page elements, so the current images say nothing about what stays.
+		return keep
+	}
+	var placeholderCount int
+	for _, element := range page.PageElements {
+		if element.Image != nil && element.Image.Placeholder != nil {
+			placeholderCount++
+		}
+	}
+	keep, _ = planOutsideImages(action.slide.Images, placeholderCount, current.currentImages)
+	return keep
+}
+
 // uploadedImageInfo holds information about uploaded images for cleanup.
 type uploadedImageInfo struct {
 	uploadedID string
@@ -172,15 +195,9 @@ func (d *Deck) startUploadingImages(
 			if action.slide == nil {
 				continue
 			}
-			for _, image := range action.slide.Images {
-				// Check if this image already exists in current images
-				var found bool
-				if currentImagesForSlide, exists := currentImages[action.index]; exists {
-					found = slices.ContainsFunc(currentImagesForSlide.currentImages, func(currentImage *Image) bool {
-						return currentImage.Equivalent(image)
-					})
-				}
-				if !found && image.IsUploadNeeded() && !slices.Contains(imagesToUpload, image) {
+			keep := d.imagesKeptOnSlide(action, currentImages[action.index])
+			for i, image := range action.slide.Images {
+				if !keep[i] && image.IsUploadNeeded() && !slices.Contains(imagesToUpload, image) {
 					imagesToUpload = append(imagesToUpload, image)
 				}
 			}

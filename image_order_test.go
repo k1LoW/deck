@@ -7,6 +7,15 @@ import (
 	"google.golang.org/api/slides/v1"
 )
 
+func newImageFromMarkdown(t *testing.T, pathOrURL string) *Image {
+	t.Helper()
+	img, err := NewImageFromMarkdown(pathOrURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return img
+}
+
 func TestGenerateActionsUpdatesReorderedImages(t *testing.T) {
 	png := newImage(t, "testdata/test.png")
 	gif := newImage(t, "testdata/test.gif")
@@ -73,5 +82,80 @@ func TestConvertToSlideReadsImagesInPlacementOrder(t *testing.T) {
 			return s
 		}
 		t.Errorf("got images %v, want %v", urls(got), urls(want))
+	}
+}
+
+func TestPlanOutsideImages(t *testing.T) {
+	a := newImageFromMarkdown(t, "testdata/test.png")
+	b := newImageFromMarkdown(t, "testdata/test.gif")
+	c := newImageFromMarkdown(t, "testdata/test.jpeg")
+	d := newImageFromMarkdown(t, "img/logo.png")
+	notFromMarkdown := newImage(t, "img/social.png")
+
+	tests := []struct {
+		name             string
+		desired          []*Image
+		placeholderCount int
+		current          []*Image
+		wantKeep         []bool
+		wantStale        []*Image
+	}{
+		{
+			name:             "unchanged images beyond the placeholders are kept",
+			desired:          []*Image{a, b, c},
+			placeholderCount: 2,
+			current:          []*Image{c},
+			wantKeep:         []bool{false, false, true},
+		},
+		{
+			name:             "an image moved into a placeholder is placed there and removed from outside",
+			desired:          []*Image{c, b, a},
+			placeholderCount: 2,
+			current:          []*Image{c},
+			wantKeep:         []bool{false, false, false},
+			wantStale:        []*Image{c},
+		},
+		{
+			name:             "swapped images outside the placeholders are recreated in the new order",
+			desired:          []*Image{a, b, c},
+			placeholderCount: 1,
+			current:          []*Image{c, b},
+			wantKeep:         []bool{false, true, false},
+			wantStale:        []*Image{c},
+		},
+		{
+			name:             "removing an image keeps the ones around it",
+			desired:          []*Image{a, c},
+			placeholderCount: 0,
+			current:          []*Image{a, b, c},
+			wantKeep:         []bool{true, true},
+			wantStale:        []*Image{b},
+		},
+		{
+			name:             "fewer images than placeholders keeps nothing",
+			desired:          []*Image{a},
+			placeholderCount: 2,
+			current:          []*Image{d},
+			wantKeep:         []bool{false},
+			wantStale:        []*Image{d},
+		},
+		{
+			name:             "an image not from Markdown already on the slide is not added again",
+			desired:          []*Image{a, notFromMarkdown},
+			placeholderCount: 0,
+			current:          []*Image{notFromMarkdown, a},
+			wantKeep:         []bool{true, true},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			keep, stale := planOutsideImages(tt.desired, tt.placeholderCount, tt.current)
+			if !slices.Equal(keep, tt.wantKeep) {
+				t.Errorf("keep = %v, want %v", keep, tt.wantKeep)
+			}
+			if !slices.Equal(stale, tt.wantStale) {
+				t.Errorf("stale = %v, want %v", stale, tt.wantStale)
+			}
+		})
 	}
 }

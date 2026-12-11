@@ -992,8 +992,6 @@ func contentEqual(old, new *Content) bool {
 			}
 			imageChecksums2 = append(imageChecksums2, img.Checksum())
 		}
-		slices.Sort(imageChecksums1)
-		slices.Sort(imageChecksums2)
 		if !slices.Equal(imageChecksums1, imageChecksums2) {
 			return false
 		}

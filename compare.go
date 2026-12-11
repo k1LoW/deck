@@ -22,7 +22,7 @@ func (s *Slide) Equal(other *Slide) bool {
 		slices.Equal(s.Titles, other.Titles) &&
 		slices.Equal(s.Subtitles, other.Subtitles) &&
 		bodiesEqual(s.Bodies, other.Bodies) &&
-		imagesEquivalent(s.Images, other.Images) &&
+		slices.EqualFunc(s.Images, other.Images, (*Image).Equivalent) &&
 		blockQuotesEqual(s.BlockQuotes, other.BlockQuotes) &&
 		tablesEqual(s.tablesForComparison(), other.tablesForComparison()) &&
 		s.SpeakerNote == other.SpeakerNote
@@ -59,6 +59,7 @@ func bodiesEqual(bodies1, bodies2 []*Body) bool {
 	})
 }
 
+// imagesEquivalent ignores order so that a slide whose images were only reordered still scores as similar when pairing slides.
 func imagesEquivalent(images1, images2 []*Image) bool {
 	sorted1 := make([]*Image, len(images1))
 	copy(sorted1, images1)

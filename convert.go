@@ -24,6 +24,10 @@ func convertToSlide(p *slides.Page, layoutObjectIdMap map[string]*slides.Page) *
 	var subtitles []string
 	var bodies []*Body
 	var images []*Image
+	// Apply fills image placeholders in position order and creates the rest after them,
+	// so placeholder images are read back in that order rather than in PageElements order.
+	var imagePlaceholders []placeholder
+	imagesInPlaceholders := map[string]*Image{}
 	var blockQuotes []*BlockQuote
 	var tables []*Table
 	var slidesTables []*slides.Table
@@ -70,6 +74,15 @@ func convertToSlide(p *slides.Page, layoutObjectIdMap map[string]*slides.Page) *
 			if element.Image.ImageProperties != nil && element.Image.ImageProperties.Link != nil {
 				image.link = element.Image.ImageProperties.Link.Url
 			}
+			if element.Image.Placeholder != nil {
+				imagePlaceholders = append(imagePlaceholders, placeholder{
+					objectID: element.ObjectId,
+					x:        element.Transform.TranslateX,
+					y:        element.Transform.TranslateY,
+				})
+				imagesInPlaceholders[element.ObjectId] = image
+				continue
+			}
 			images = append(images, image)
 		case element.Shape != nil && element.Shape.ShapeType == "TEXT_BOX" && element.Shape.Text != nil:
 			if element.Description != descriptionTextboxFromMarkdown {
@@ -97,7 +110,12 @@ func convertToSlide(p *slides.Page, layoutObjectIdMap map[string]*slides.Page) *
 	slide.Titles = titles
 	slide.Subtitles = subtitles
 	slide.Bodies = bodies
-	slide.Images = images
+	sortPlaceholders(imagePlaceholders)
+	var placedImages []*Image
+	for _, p := range imagePlaceholders {
+		placedImages = append(placedImages, imagesInPlaceholders[p.objectID])
+	}
+	slide.Images = append(placedImages, images...)
 	slide.BlockQuotes = blockQuotes
 	slide.Tables = tables
 	slide.slidesTables = slidesTables

@@ -1,6 +1,7 @@
 package deck
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -75,6 +76,15 @@ type placeholder struct {
 	objectID string
 	x        float64
 	y        float64
+}
+
+// sortPlaceholders orders placeholders top to bottom, then left to right.
+// The sort is stable so that placeholders at the same position keep their PageElements order,
+// which lets reading images back from a slide follow the order apply filled them in.
+func sortPlaceholders(ps []placeholder) {
+	slices.SortStableFunc(ps, func(a, b placeholder) int {
+		return cmp.Or(cmp.Compare(a.y, b.y), cmp.Compare(a.x, b.x))
+	})
 }
 
 type bulletRange struct {
