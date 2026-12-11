@@ -281,24 +281,32 @@ func (d *Deck) batchUpdate(ctx context.Context, requests []*slides.Request) erro
 
 // planOutsideImages reports which desired images are already on the slide outside the image placeholders,
 // and which current images from Markdown are stale and must be deleted.
-// Images are matched one to one regardless of order, because Slide.Equal ignores the order of images outside
-// the placeholders. Recreating an image only to reorder it would drop the position and size set by hand.
-// A current image matches whether or not it is marked as from Markdown, because that mark is only its alt text,
+// The desired images are paired with the current ones the way Slide.Equal pairs them, so a current image that is
+// closer to a desired placeholder image is not kept for a similar image outside the placeholders.
+// The order outside the placeholders does not matter, because Slide.Equal ignores it there. Recreating an image only
+// to reorder it would drop the position and size set by hand.
+// A current image pairs whether or not it is marked as from Markdown, because that mark is only its alt text,
 // which can be replaced in Google Slides, and images built with NewImage never get it.
 // Images in placeholders are never kept, because each placeholder is refilled with the image at its position.
 func planOutsideImages(desired []*Image, placeholderCount int, current []*Image) (keep []bool, stale []*Image) {
 	keep = make([]bool, len(desired))
-	matched := make([]bool, len(current))
-	if placeholderCount < len(desired) {
-		for i, c := range matchImages(desired[placeholderCount:], current, desired, current) {
-			if c >= 0 {
-				keep[placeholderCount+i] = true
-				matched[c] = true
-			}
+	kept := make([]bool, len(current))
+	// The tie breaker prefers keeping an image outside the placeholders over pairing it with a placeholder,
+	// which refills the placeholder anyway.
+	pair, _, _ := assignImages(desired, current, func(i, _ int) (bool, int) {
+		if i < placeholderCount {
+			return true, 1
+		}
+		return true, 0
+	})
+	for i, c := range pair {
+		if i >= placeholderCount && c >= 0 {
+			keep[i] = true
+			kept[c] = true
 		}
 	}
 	for i, c := range current {
-		if !matched[i] && c.fromMarkdown {
+		if !kept[i] && c.fromMarkdown {
 			stale = append(stale, c)
 		}
 	}

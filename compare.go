@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"math"
 	"slices"
 	"strings"
 )
@@ -63,6 +64,11 @@ func bodiesEqual(bodies1, bodies2 []*Body) bool {
 // Images outside the placeholders are compared regardless of order, because their order only stacks them on the slide
 // and apply leaves them where they are rather than recreating them, which would drop a position or size set by hand.
 // Which images sit in placeholders is known only from a slide read from Google Slides. Without one, all are compared in order.
+//
+// The slides are equal when pairing each placeholder image with the one at its position, and the rest among
+// themselves, is as close as the closest pairing of the images overall. Two similar images, such as code blocks that
+// differ by a line, are equivalent to each other, so a swap of them is told apart only by finding a closer pairing,
+// and that pairing may cross the placeholder boundary.
 func (s *Slide) imagesEqual(other *Slide) bool {
 	if len(s.Images) != len(other.Images) {
 		return false
@@ -75,65 +81,124 @@ func (s *Slide) imagesEqual(other *Slide) bool {
 	if known {
 		n = min(placed, n)
 	}
-	for i := range n {
-		if !imagesPair(s.Images[i], other.Images[i], s.Images, other.Images) {
-			return false
-		}
-	}
-	return !slices.Contains(matchImages(s.Images[n:], other.Images[n:], s.Images, other.Images), -1)
-}
-
-// imagesPair reports whether a from images1 and b from images2 are equivalent and neither has a strictly closer
-// match anywhere in the other list. Two similar images, such as code blocks that differ by a line, are equivalent
-// to each other, so without the closer match check a swap of them would compare as no change, and an image left
-// in the wrong place would be taken for its similar neighbor. The whole lists are searched, not only the same side
-// of the placeholder boundary, because a swap can move an image across it.
-func imagesPair(a, b *Image, images1, images2 []*Image) bool {
-	d, ok := a.distance(b)
-	if !ok {
+	_, matched, constrainedCost := assignImages(s.Images, other.Images, func(i, j int) (bool, int) {
+		return (i < n && j == i) || (i >= n && j >= n), 0
+	})
+	if matched != len(s.Images) {
 		return false
 	}
-	if d == 0 {
-		return true
-	}
-	closer := func(x *Image, others []*Image) bool {
-		return slices.ContainsFunc(others, func(o *Image) bool {
-			do, ok := x.distance(o)
-			return ok && do < d
-		})
-	}
-	return !closer(a, images2) && !closer(b, images1)
+	_, _, freeCost := assignImages(s.Images, other.Images, func(int, int) (bool, int) { return true, 0 })
+	return constrainedCost == freeCost
 }
 
-// matchImages pairs each image of want with a distinct image of have that imagesPair accepts against wantAll and
-// haveAll, closest pairs first, and returns for each image of want the index of its match in have, or -1.
-// Ties go to the earlier images.
-func matchImages(want, have, wantAll, haveAll []*Image) []int {
-	type pair struct{ w, h, d int }
-	var pairs []pair
-	for w := range want {
-		for h := range have {
-			if !imagesPair(want[w], have[h], wantAll, haveAll) {
+// assignImages pairs images1 with images2 one to one so that as many equivalent images as possible are paired and,
+// among those pairings, the total distance is smallest. allowed says whether images1[i] may pair with images2[j],
+// and gives a tie breaker that only decides between pairings of the same total distance.
+// It returns, for each image of images1, the index of its pair in images2 or -1, how many are paired, and the
+// total distance.
+func assignImages(images1, images2 []*Image, allowed func(i, j int) (bool, int)) (pair []int, matched, total int) {
+	size := max(len(images1), len(images2))
+	pair = make([]int, len(images1))
+	for i := range pair {
+		pair[i] = -1
+	}
+	if size == 0 {
+		return pair, 0, 0
+	}
+	// A distance is at most 5 and a tie breaker at most size, so weighting distances by size+1 keeps tie breakers
+	// from outweighing any distance, and an unpaired image costs more than every distance of a full pairing.
+	weight := size + 1
+	unpaired := (5*weight+size)*size + 1
+	cost := make([][]int, size)
+	distances := make([][]int, size)
+	for i := range size {
+		cost[i] = make([]int, size)
+		distances[i] = make([]int, size)
+		for j := range size {
+			cost[i][j] = unpaired
+			if i >= len(images1) || j >= len(images2) {
 				continue
 			}
-			d, _ := want[w].distance(have[h])
-			pairs = append(pairs, pair{w, h, d})
+			ok, tieBreaker := allowed(i, j)
+			if !ok {
+				continue
+			}
+			d, ok := images1[i].distance(images2[j])
+			if !ok {
+				continue
+			}
+			cost[i][j] = d*weight + tieBreaker
+			distances[i][j] = d
 		}
 	}
-	slices.SortStableFunc(pairs, func(a, b pair) int { return cmp.Compare(a.d, b.d) })
-	matched := make([]int, len(want))
-	for i := range matched {
-		matched[i] = -1
-	}
-	used := make([]bool, len(have))
-	for _, p := range pairs {
-		if matched[p.w] >= 0 || used[p.h] {
+	for i, j := range minCostAssignment(cost) {
+		if i >= len(images1) || cost[i][j] == unpaired {
 			continue
 		}
-		matched[p.w] = p.h
-		used[p.h] = true
+		pair[i] = j
+		matched++
+		total += distances[i][j]
 	}
-	return matched
+	return pair, matched, total
+}
+
+// minCostAssignment solves the assignment problem for a square cost matrix with the Hungarian algorithm and returns,
+// for each row, its column. solveAssignment is not reused because it falls back to a greedy assignment, and a greedy
+// assignment can leave an image unpaired even though a complete pairing exists.
+func minCostAssignment(cost [][]int) []int {
+	n := len(cost)
+	const inf = math.MaxInt / 2
+	// Rows and columns are 1-based here, and column 0 holds the row being added.
+	u := make([]int, n+1)
+	v := make([]int, n+1)
+	rowOf := make([]int, n+1)
+	way := make([]int, n+1)
+	for i := 1; i <= n; i++ {
+		rowOf[0] = i
+		j0 := 0
+		minv := make([]int, n+1)
+		used := make([]bool, n+1)
+		for j := range minv {
+			minv[j] = inf
+		}
+		for {
+			used[j0] = true
+			i0, delta, j1 := rowOf[j0], inf, 0
+			for j := 1; j <= n; j++ {
+				if used[j] {
+					continue
+				}
+				if c := cost[i0-1][j-1] - u[i0] - v[j]; c < minv[j] {
+					minv[j], way[j] = c, j0
+				}
+				if minv[j] < delta {
+					delta, j1 = minv[j], j
+				}
+			}
+			for j := 0; j <= n; j++ {
+				if used[j] {
+					u[rowOf[j]] += delta
+					v[j] -= delta
+				} else {
+					minv[j] -= delta
+				}
+			}
+			j0 = j1
+			if rowOf[j0] == 0 {
+				break
+			}
+		}
+		for j0 != 0 {
+			j1 := way[j0]
+			rowOf[j0] = rowOf[j1]
+			j0 = j1
+		}
+	}
+	assignment := make([]int, n)
+	for j := 1; j <= n; j++ {
+		assignment[rowOf[j]-1] = j - 1
+	}
+	return assignment
 }
 
 // imagesEquivalent ignores order so that a slide whose images were only reordered still scores as similar when pairing slides.

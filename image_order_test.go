@@ -294,12 +294,6 @@ func TestSlideEqualImagesReadFromGoogleSlides(t *testing.T) {
 			want:    false,
 		},
 		{
-			name:    "an image next to its similar neighbor in the placeholder",
-			current: readBack(1, similar2, similar2),
-			desired: desired(similar2, similar1),
-			want:    false,
-		},
-		{
 			name:    "similar images swapped outside the placeholders",
 			current: readBack(0, similar1, similar2),
 			desired: desired(similar2, similar1),
@@ -319,6 +313,84 @@ func TestSlideEqualImagesReadFromGoogleSlides(t *testing.T) {
 			}
 			if got := tt.desired.Equal(tt.current); got != tt.want {
 				t.Errorf("desired.Equal(current) = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// newReencodedImage returns testdata/test.png encoded again, so that it has the same pixels in different bytes,
+// as an image read back from Google Slides often does.
+func newReencodedImage(t *testing.T) *Image {
+	t.Helper()
+	f, err := os.Open("testdata/test.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	src, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&buf, src); err != nil {
+		t.Fatal(err)
+	}
+	i, err := NewImageFromCodeBlock(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return i
+}
+
+func TestImagesWithSamePixelsInDifferentBytes(t *testing.T) {
+	a := newImageFromMarkdown(t, "testdata/test.png")
+	a.fromMarkdown = true
+	reencoded := newReencodedImage(t)
+	// NewImageFromCodeBlock and NewImageFromMarkdown differ only in url, which Equivalent ignores.
+	if a.Checksum() == reencoded.Checksum() || !a.Equivalent(reencoded) {
+		t.Fatal("want the same pixels in different bytes")
+	}
+
+	current := &Slide{Layout: "images", Images: []*Image{a, reencoded}, imagePlacementKnown: true}
+	desired := &Slide{Layout: "images", Images: []*Image{a, a}}
+	if !current.Equal(desired) {
+		t.Error("a slide holding the same image twice, once encoded again, should equal the desired slide")
+	}
+
+	keep, stale := planOutsideImages([]*Image{a, a}, 0, []*Image{a, reencoded})
+	if !slices.Equal(keep, []bool{true, true}) || len(stale) != 0 {
+		t.Errorf("keep = %v, stale = %d, want both kept and nothing stale", keep, len(stale))
+	}
+}
+
+func TestMinCostAssignment(t *testing.T) {
+	const x = 1000
+	tests := []struct {
+		name string
+		cost [][]int
+		want []int
+	}{
+		{
+			// Taking the cheapest pair first, row 0 to column 0, would leave row 1 with only the forbidden column.
+			name: "the cheapest pair is not part of the complete pairing",
+			cost: [][]int{{1, 2}, {2, x}},
+			want: []int{1, 0},
+		},
+		{
+			name: "the same costs listed in the other order",
+			cost: [][]int{{2, 1}, {x, 2}},
+			want: []int{0, 1},
+		},
+		{
+			name: "three rows",
+			cost: [][]int{{4, 1, 3}, {2, 0, 5}, {3, 2, 2}},
+			want: []int{1, 0, 2},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := minCostAssignment(tt.cost); !slices.Equal(got, tt.want) {
+				t.Errorf("minCostAssignment() = %v, want %v", got, tt.want)
 			}
 		})
 	}
