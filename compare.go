@@ -62,63 +62,62 @@ func bodiesEqual(bodies1, bodies2 []*Body) bool {
 // imagesEqual compares the images in image placeholders in order, because apply fills the placeholders by position.
 // Images outside the placeholders are compared regardless of order, because their order only stacks them on the slide
 // and apply leaves them where they are rather than recreating them, which would drop a position or size set by hand.
-// Which images sit in placeholders is known only from a slide read from Google Slides; without one, all are compared in order.
+// Which images sit in placeholders is known only from a slide read from Google Slides. Without one, all are compared in order.
 func (s *Slide) imagesEqual(other *Slide) bool {
+	if len(s.Images) != len(other.Images) {
+		return false
+	}
 	placed, known := s.placedImages, s.imagePlacementKnown
 	if !known {
 		placed, known = other.placedImages, other.imagePlacementKnown
 	}
-	if !known {
-		return imagesInOrder(s.Images, other.Images)
+	n := len(s.Images)
+	if known {
+		n = min(placed, n)
 	}
-	if len(s.Images) != len(other.Images) {
-		return false
-	}
-	n := min(placed, len(s.Images))
-	return imagesInOrder(s.Images[:n], other.Images[:n]) &&
-		!slices.Contains(matchImages(s.Images[n:], other.Images[n:]), -1)
-}
-
-// imagesInOrder reports whether the images at each position are equivalent.
-// A pair also needs no strictly closer match at another position, because two similar images, such as code blocks
-// that differ by a line, are equivalent to each other and a swap of them would otherwise compare as no change.
-func imagesInOrder(images1, images2 []*Image) bool {
-	if len(images1) != len(images2) {
-		return false
-	}
-	for i := range images1 {
-		d, ok := images1[i].distance(images2[i])
-		if !ok {
+	for i := range n {
+		if !imagesPair(s.Images[i], other.Images[i], s.Images, other.Images) {
 			return false
 		}
-		if d == 0 {
-			continue
-		}
-		for j := range images1 {
-			if j == i {
-				continue
-			}
-			if dj, ok := images1[i].distance(images2[j]); ok && dj < d {
-				return false
-			}
-			if dj, ok := images1[j].distance(images2[i]); ok && dj < d {
-				return false
-			}
-		}
 	}
-	return true
+	return !slices.Contains(matchImages(s.Images[n:], other.Images[n:], s.Images, other.Images), -1)
 }
 
-// matchImages pairs each image of want with a distinct equivalent image of have, closest pairs first, and returns
-// for each image of want the index of its match in have, or -1. Ties go to the earlier images.
-func matchImages(want, have []*Image) []int {
+// imagesPair reports whether a from images1 and b from images2 are equivalent and neither has a strictly closer
+// match anywhere in the other list. Two similar images, such as code blocks that differ by a line, are equivalent
+// to each other, so without the closer match check a swap of them would compare as no change, and an image left
+// in the wrong place would be taken for its similar neighbor. The whole lists are searched, not only the same side
+// of the placeholder boundary, because a swap can move an image across it.
+func imagesPair(a, b *Image, images1, images2 []*Image) bool {
+	d, ok := a.distance(b)
+	if !ok {
+		return false
+	}
+	if d == 0 {
+		return true
+	}
+	closer := func(x *Image, others []*Image) bool {
+		return slices.ContainsFunc(others, func(o *Image) bool {
+			do, ok := x.distance(o)
+			return ok && do < d
+		})
+	}
+	return !closer(a, images2) && !closer(b, images1)
+}
+
+// matchImages pairs each image of want with a distinct image of have that imagesPair accepts against wantAll and
+// haveAll, closest pairs first, and returns for each image of want the index of its match in have, or -1.
+// Ties go to the earlier images.
+func matchImages(want, have, wantAll, haveAll []*Image) []int {
 	type pair struct{ w, h, d int }
 	var pairs []pair
 	for w := range want {
 		for h := range have {
-			if d, ok := want[w].distance(have[h]); ok {
-				pairs = append(pairs, pair{w, h, d})
+			if !imagesPair(want[w], have[h], wantAll, haveAll) {
+				continue
 			}
+			d, _ := want[w].distance(have[h])
+			pairs = append(pairs, pair{w, h, d})
 		}
 	}
 	slices.SortStableFunc(pairs, func(a, b pair) int { return cmp.Compare(a.d, b.d) })

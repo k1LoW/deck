@@ -290,7 +290,7 @@ func planOutsideImages(desired []*Image, placeholderCount int, current []*Image)
 	keep = make([]bool, len(desired))
 	matched := make([]bool, len(current))
 	if placeholderCount < len(desired) {
-		for i, c := range matchImages(desired[placeholderCount:], current) {
+		for i, c := range matchImages(desired[placeholderCount:], current, desired, current) {
 			if c >= 0 {
 				keep[placeholderCount+i] = true
 				matched[c] = true

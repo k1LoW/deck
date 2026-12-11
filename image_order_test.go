@@ -98,6 +98,7 @@ func TestPlanOutsideImages(t *testing.T) {
 	d := newImageFromMarkdown(t, "img/logo.png")
 	notFromMarkdown := newImage(t, "img/social.png")
 	notFromMarkdownA := newImage(t, "testdata/test.png")
+	similar1, similar2 := newSimilarImages(t)
 
 	tests := []struct {
 		name             string
@@ -142,6 +143,14 @@ func TestPlanOutsideImages(t *testing.T) {
 			placeholderCount: 0,
 			current:          []*Image{a},
 			wantKeep:         []bool{true},
+		},
+		{
+			name:             "an image moved into the placeholder is not kept for its similar neighbor",
+			desired:          []*Image{similar2, similar1},
+			placeholderCount: 1,
+			current:          []*Image{similar2},
+			wantKeep:         []bool{false, false},
+			wantStale:        []*Image{similar2},
 		},
 		{
 			name:             "the same image twice is matched one to one",
@@ -275,6 +284,18 @@ func TestSlideEqualImagesReadFromGoogleSlides(t *testing.T) {
 		{
 			name:    "similar images swapped in the placeholders",
 			current: readBack(2, similar1, similar2),
+			desired: desired(similar2, similar1),
+			want:    false,
+		},
+		{
+			name:    "similar images swapped across the placeholder boundary",
+			current: readBack(1, similar1, similar2),
+			desired: desired(similar2, similar1),
+			want:    false,
+		},
+		{
+			name:    "an image next to its similar neighbor in the placeholder",
+			current: readBack(1, similar2, similar2),
 			desired: desired(similar2, similar1),
 			want:    false,
 		},
