@@ -1,5 +1,12 @@
 # Changelog
 
+## [v1.24.8](https://github.com/k1LoW/deck/compare/v1.24.7...v1.24.8) - 2026-12-11
+
+### Fix bug 🐛
+- fix: place code block images into image placeholders in document order by @k1LoW in https://github.com/k1LoW/deck/pull/583
+### Other Changes
+- fix: apply image reorders to existing slides by @k1LoW in https://github.com/k1LoW/deck/pull/587
+
 ## [v1.24.7](https://github.com/k1LoW/deck/compare/v1.24.6...v1.24.7) - 2026-12-11
 
 ### Fix bug 🐛
