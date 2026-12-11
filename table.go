@@ -3,6 +3,7 @@ package deck
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -15,6 +16,18 @@ const descriptionTableFromMarkdown = "Table generated from markdown"
 type tableRender struct {
 	content  *Table
 	requests []*slides.Request
+	// textStyles holds the template text style each rendered fragment must carry.
+	textStyles []tableTextStyle
+}
+
+// tableTextStyle is the part of a template text style that one fragment of a cell must carry.
+// It lists only the fields the render sets and inline styles leave alone, because the API reads
+// back fully resolved styles and comparing other fields would rewrite unchanged tables.
+type tableTextStyle struct {
+	row, col   int
+	start, end int64
+	style      *slides.TextStyle
+	fields     []string
 }
 
 func (r *tableRender) requestsForObject(objectID string) ([]*slides.Request, error) {
@@ -62,11 +75,15 @@ func (d *Deck) handleTableUpdates(slideObjectID string, newTables []*tableRender
 	}
 
 	// Convert existing deck-created tables to deck Tables for comparison
-	var existingTables []*Table
+	var (
+		existingTables []*Table
+		slidesTables   []*slides.Table
+	)
 	for _, element := range deckTables {
 		table := convertSlidesToTable(element.Table)
 		if table != nil {
 			existingTables = append(existingTables, table)
+			slidesTables = append(slidesTables, element.Table)
 		}
 	}
 
@@ -83,7 +100,7 @@ func (d *Deck) handleTableUpdates(slideObjectID string, newTables []*tableRender
 	}
 
 	// Case 2: Tables exist and we need to compare
-	if tablesEqual(existingTables, tableRenderContents(newTables)) {
+	if tablesEqual(existingTables, tableRenderContents(newTables)) && tableTextStylesMatch(slidesTables, newTables) {
 		// Tables are identical, no action needed
 		return nil, nil
 	}
@@ -520,7 +537,8 @@ func (d *Deck) renderTable(table *Table) *tableRender {
 						base := *baseStyle.Style
 						style = &base
 					}
-					if r := d.getInlineStyleRequest(fragment); r != nil {
+					r := d.getInlineStyleRequest(fragment)
+					if r != nil {
 						requests = append(requests, &slides.Request{
 							UpdateTextStyle: &slides.UpdateTextStyleRequest{
 								CellLocation: cellLocation,
@@ -538,6 +556,16 @@ func (d *Deck) renderTable(table *Table) *tableRender {
 					renderedFragment := convertTextStyleToFragment(style)
 					renderedFragment.Value = strings.ReplaceAll(fragment.Value, "\v", "\n")
 					renderedCell.Fragments = append(renderedCell.Fragments, renderedFragment)
+					if baseStyle != nil {
+						rendered.textStyles = append(rendered.textStyles, tableTextStyle{
+							row:    rowIdx,
+							col:    colIdx,
+							start:  startIndex,
+							end:    endIndex,
+							style:  baseStyle.Style,
+							fields: templateOnlyFields(baseStyle.Fields, r),
+						})
+					}
 					startIndex = endIndex
 				}
 			}
@@ -577,6 +605,79 @@ func (d *Deck) renderTable(table *Table) *tableRender {
 
 	rendered.requests = requests
 	return rendered
+}
+
+// templateOnlyFields returns the template fields that the inline style of a fragment does not override.
+func templateOnlyFields(templateFields string, inline *slides.UpdateTextStyleRequest) []string {
+	fields := strings.Split(templateFields, ",")
+	if inline == nil {
+		return fields
+	}
+	overridden := strings.Split(inline.Fields, ",")
+	if slices.Contains(overridden, "link") {
+		// Setting a link makes the API underline the text and give it the hyperlink color.
+		overridden = append(overridden, "underline", "foregroundColor")
+	}
+	return slices.DeleteFunc(fields, func(field string) bool {
+		return slices.Contains(overridden, field)
+	})
+}
+
+// tableTextStylesMatch reports whether the text of the current tables carries the template text styles of the rendered tables.
+func tableTextStylesMatch(current []*slides.Table, rendered []*tableRender) bool {
+	for i, r := range rendered {
+		if r == nil || i >= len(current) || current[i] == nil {
+			continue
+		}
+		for _, want := range r.textStyles {
+			if want.row >= len(current[i].TableRows) || want.col >= len(current[i].TableRows[want.row].TableCells) {
+				return false
+			}
+			cell := current[i].TableRows[want.row].TableCells[want.col]
+			if cell == nil || cell.Text == nil {
+				return false
+			}
+			for _, element := range cell.Text.TextElements {
+				if element.TextRun == nil || element.EndIndex <= want.start || element.StartIndex >= want.end {
+					continue
+				}
+				for _, field := range want.fields {
+					if !textStyleFieldEqual(want.style, element.TextRun.Style, field) {
+						return false
+					}
+				}
+			}
+		}
+	}
+	return true
+}
+
+// textStyleFieldEqual compares one field, named as in an UpdateTextStyleRequest field mask, of two text styles.
+func textStyleFieldEqual(a, b *slides.TextStyle, field string) bool {
+	if b == nil {
+		b = &slides.TextStyle{}
+	}
+	switch field {
+	case "bold":
+		return a.Bold == b.Bold
+	case "italic":
+		return a.Italic == b.Italic
+	case "underline":
+		return a.Underline == b.Underline
+	case "strikethrough":
+		return a.Strikethrough == b.Strikethrough
+	case "fontFamily":
+		return a.FontFamily == b.FontFamily
+	case "baselineOffset":
+		return a.BaselineOffset == b.BaselineOffset
+	case "foregroundColor":
+		return reflect.DeepEqual(a.ForegroundColor, b.ForegroundColor)
+	case "backgroundColor":
+		return reflect.DeepEqual(a.BackgroundColor, b.BackgroundColor)
+	case "fontSize":
+		return reflect.DeepEqual(a.FontSize, b.FontSize)
+	}
+	return true
 }
 
 // applyTableCellStyles applies cell styles from d.tableStyle.

@@ -26,6 +26,7 @@ func convertToSlide(p *slides.Page, layoutObjectIdMap map[string]*slides.Page) *
 	var images []*Image
 	var blockQuotes []*BlockQuote
 	var tables []*Table
+	var slidesTables []*slides.Table
 
 	// Extract titles, subtitles, and bodies from page elements
 	for _, element := range p.PageElements {
@@ -83,6 +84,12 @@ func convertToSlide(p *slides.Page, layoutObjectIdMap map[string]*slides.Page) *
 			table := convertSlidesToTable(element.Table)
 			if table != nil {
 				tables = append(tables, table)
+				if element.Description == descriptionTableFromMarkdown {
+					slidesTables = append(slidesTables, element.Table)
+				} else {
+					// A nil keeps later tables at the same index as in Tables, which Slide.Equal compares by position.
+					slidesTables = append(slidesTables, nil)
+				}
 			}
 		}
 	}
@@ -93,6 +100,7 @@ func convertToSlide(p *slides.Page, layoutObjectIdMap map[string]*slides.Page) *
 	slide.Images = images
 	slide.BlockQuotes = blockQuotes
 	slide.Tables = tables
+	slide.slidesTables = slidesTables
 
 	// Extract speaker notes
 	if p.SlideProperties != nil && p.SlideProperties.NotesPage != nil {
