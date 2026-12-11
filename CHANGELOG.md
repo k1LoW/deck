@@ -1,5 +1,13 @@
 # Changelog
 
+## [v1.24.7](https://github.com/k1LoW/deck/compare/v1.24.6...v1.24.7) - 2026-12-11
+
+### Fix bug 🐛
+- fix: skip template paragraph alignment for empty table cells by @k1LoW in https://github.com/k1LoW/deck/pull/579
+- fix: apply template text style changes to existing tables by @k1LoW in https://github.com/k1LoW/deck/pull/582
+### Other Changes
+- chore(deps): bump the dependencies group with 2 updates by @dependabot[bot] in https://github.com/k1LoW/deck/pull/578
+
 ## [v1.24.6](https://github.com/k1LoW/deck/compare/v1.24.5...v1.24.6) - 2026-12-04
 
 ### Fix bug 🐛
