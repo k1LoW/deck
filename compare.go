@@ -73,6 +73,9 @@ func (s *Slide) imagesEqual(other *Slide) bool {
 	if len(s.Images) != len(other.Images) {
 		return false
 	}
+	if s.imagePlacementKnown && other.imagePlacementKnown && s.placedImages != other.placedImages {
+		return false
+	}
 	placed, known := s.placedImages, s.imagePlacementKnown
 	if !known {
 		placed, known = other.placedImages, other.imagePlacementKnown

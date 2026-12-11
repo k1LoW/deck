@@ -313,6 +313,12 @@ func TestSlideEqualImagesReadFromGoogleSlides(t *testing.T) {
 			want:    true,
 		},
 		{
+			name:    "two slides read from Google Slides with different images in placeholders",
+			current: readBack(0, png, gif),
+			desired: readBack(2, gif, png),
+			want:    false,
+		},
+		{
 			name:    "the same image twice outside against two different images",
 			current: readBack(0, png, png),
 			desired: desired(png, gif),
