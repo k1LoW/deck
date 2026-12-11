@@ -134,6 +134,21 @@ func TestDiffContentsEqualBoolConfig(t *testing.T) {
 	}
 }
 
+func TestDiffContentsDetectsImageReorder(t *testing.T) {
+	oldMD, err := Parse("../testdata", []byte("# A\n\n![png](test.png)\n\n![gif](test.gif)\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newMD, err := Parse("../testdata", []byte("# A\n\n![gif](test.gif)\n\n![png](test.png)\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := DiffContents(oldMD.Contents, newMD.Contents); !slices.Equal(got, []int{1}) {
+		t.Errorf("DiffContents() = %v, want [1]", got)
+	}
+}
+
 func TestGenCodeImage(t *testing.T) {
 	ctx := context.Background()
 
