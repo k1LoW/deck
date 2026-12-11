@@ -1,6 +1,12 @@
 package deck
 
 import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
+	"os"
 	"slices"
 	"testing"
 
@@ -91,6 +97,7 @@ func TestPlanOutsideImages(t *testing.T) {
 	c := newImageFromMarkdown(t, "testdata/test.jpeg")
 	d := newImageFromMarkdown(t, "img/logo.png")
 	notFromMarkdown := newImage(t, "img/social.png")
+	notFromMarkdownA := newImage(t, "testdata/test.png")
 
 	tests := []struct {
 		name             string
@@ -116,12 +123,32 @@ func TestPlanOutsideImages(t *testing.T) {
 			wantStale:        []*Image{c},
 		},
 		{
-			name:             "swapped images outside the placeholders are recreated in the new order",
+			name:             "swapped images outside the placeholders are left where they are",
 			desired:          []*Image{a, b, c},
 			placeholderCount: 1,
 			current:          []*Image{c, b},
-			wantKeep:         []bool{false, true, false},
-			wantStale:        []*Image{c},
+			wantKeep:         []bool{false, true, true},
+		},
+		{
+			name:             "an image whose alt text was replaced in Google Slides is not added again",
+			desired:          []*Image{a, b},
+			placeholderCount: 0,
+			current:          []*Image{notFromMarkdownA},
+			wantKeep:         []bool{true, false},
+		},
+		{
+			name:             "an image built with NewImage keeps the same image from Markdown",
+			desired:          []*Image{notFromMarkdownA},
+			placeholderCount: 0,
+			current:          []*Image{a},
+			wantKeep:         []bool{true},
+		},
+		{
+			name:             "the same image twice is matched one to one",
+			desired:          []*Image{a, a},
+			placeholderCount: 0,
+			current:          []*Image{a},
+			wantKeep:         []bool{true, false},
 		},
 		{
 			name:             "removing an image keeps the ones around it",
@@ -155,6 +182,122 @@ func TestPlanOutsideImages(t *testing.T) {
 			}
 			if !slices.Equal(stale, tt.wantStale) {
 				t.Errorf("stale = %v, want %v", stale, tt.wantStale)
+			}
+		})
+	}
+}
+
+// newSimilarImages returns two images whose data differ in one pixel, so that they are equivalent to each other
+// the way two code blocks differing by one line are.
+func newSimilarImages(t *testing.T) (*Image, *Image) {
+	t.Helper()
+	f, err := os.Open("testdata/test.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	src, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encode := func(dot bool) *Image {
+		img := image.NewRGBA(src.Bounds())
+		draw.Draw(img, img.Bounds(), src, src.Bounds().Min, draw.Src)
+		if dot {
+			img.Set(img.Bounds().Min.X, img.Bounds().Min.Y, color.RGBA{R: 255, A: 255})
+		}
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, img); err != nil {
+			t.Fatal(err)
+		}
+		i, err := NewImageFromCodeBlock(&buf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return i
+	}
+	a, b := encode(false), encode(true)
+	if a.Checksum() == b.Checksum() || !a.Equivalent(b) {
+		t.Fatal("want two different images that are equivalent to each other")
+	}
+	return a, b
+}
+
+func TestGenerateActionsUpdatesSwappedSimilarImages(t *testing.T) {
+	a, b := newSimilarImages(t)
+	before := Slides{{Layout: "images", Titles: []string{"A"}, Images: []*Image{a, b}}}
+	after := Slides{{Layout: "images", Titles: []string{"A"}, Images: []*Image{b, a}}}
+	actions, err := generateActions(before, after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actions) != 1 || actions[0].actionType != actionTypeUpdate || actions[0].index != 0 {
+		t.Fatalf("got %v, want one update of page 1", toActionLogs(actions))
+	}
+}
+
+func TestSlideEqualImagesReadFromGoogleSlides(t *testing.T) {
+	png := newImageFromMarkdown(t, "testdata/test.png")
+	gif := newImageFromMarkdown(t, "testdata/test.gif")
+	jpeg := newImageFromMarkdown(t, "testdata/test.jpeg")
+	similar1, similar2 := newSimilarImages(t)
+	readBack := func(placed int, images ...*Image) *Slide {
+		return &Slide{Layout: "images", Images: images, placedImages: placed, imagePlacementKnown: true}
+	}
+	desired := func(images ...*Image) *Slide {
+		return &Slide{Layout: "images", Images: images}
+	}
+
+	tests := []struct {
+		name    string
+		current *Slide
+		desired *Slide
+		want    bool
+	}{
+		{
+			name:    "images outside the placeholders in another order",
+			current: readBack(1, png, jpeg, gif),
+			desired: desired(png, gif, jpeg),
+			want:    true,
+		},
+		{
+			name:    "images in the placeholders in another order",
+			current: readBack(2, gif, png, jpeg),
+			desired: desired(png, gif, jpeg),
+			want:    false,
+		},
+		{
+			name:    "an image moved across the placeholder boundary",
+			current: readBack(1, png, gif, jpeg),
+			desired: desired(gif, png, jpeg),
+			want:    false,
+		},
+		{
+			name:    "similar images swapped in the placeholders",
+			current: readBack(2, similar1, similar2),
+			desired: desired(similar2, similar1),
+			want:    false,
+		},
+		{
+			name:    "similar images swapped outside the placeholders",
+			current: readBack(0, similar1, similar2),
+			desired: desired(similar2, similar1),
+			want:    true,
+		},
+		{
+			name:    "the same image twice outside against two different images",
+			current: readBack(0, png, png),
+			desired: desired(png, gif),
+			want:    false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.current.Equal(tt.desired); got != tt.want {
+				t.Errorf("current.Equal(desired) = %v, want %v", got, tt.want)
+			}
+			if got := tt.desired.Equal(tt.current); got != tt.want {
+				t.Errorf("desired.Equal(current) = %v, want %v", got, tt.want)
 			}
 		})
 	}

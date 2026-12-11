@@ -116,6 +116,8 @@ func convertToSlide(p *slides.Page, layoutObjectIdMap map[string]*slides.Page) *
 		placedImages = append(placedImages, imagesInPlaceholders[p.objectID])
 	}
 	slide.Images = append(placedImages, images...)
+	slide.placedImages = len(placedImages)
+	slide.imagePlacementKnown = true
 	slide.BlockQuotes = blockQuotes
 	slide.Tables = tables
 	slide.slidesTables = slidesTables

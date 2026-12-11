@@ -281,32 +281,26 @@ func (d *Deck) batchUpdate(ctx context.Context, requests []*slides.Request) erro
 
 // planOutsideImages reports which desired images are already on the slide outside the image placeholders,
 // and which current images from Markdown are stale and must be deleted.
-// New images are created after the existing ones, so a current image is kept only while it is still in the
-// desired relative order. Keeping it anywhere else would leave the slide reading back in the old order.
+// Images are matched one to one regardless of order, because Slide.Equal ignores the order of images outside
+// the placeholders. Recreating an image only to reorder it would drop the position and size set by hand.
+// A current image matches whether or not it is marked as from Markdown, because that mark is only its alt text,
+// which can be replaced in Google Slides, and images built with NewImage never get it.
 // Images in placeholders are never kept, because each placeholder is refilled with the image at its position.
 func planOutsideImages(desired []*Image, placeholderCount int, current []*Image) (keep []bool, stale []*Image) {
 	keep = make([]bool, len(desired))
-	var fromMarkdown []int
-	for i := placeholderCount; i < len(desired); i++ {
-		if desired[i].fromMarkdown {
-			fromMarkdown = append(fromMarkdown, i)
-			continue
+	matched := make([]bool, len(current))
+	if placeholderCount < len(desired) {
+		for i, c := range matchImages(desired[placeholderCount:], current) {
+			if c >= 0 {
+				keep[placeholderCount+i] = true
+				matched[c] = true
+			}
 		}
-		// An image not from Markdown has no description marking it as deck's own, so deck never deletes it
-		// and cannot reorder it. Skipping it when present keeps applying again from adding copies.
-		keep[i] = slices.ContainsFunc(current, desired[i].Equivalent)
 	}
-	next := 0
-	for _, c := range current {
-		if !c.fromMarkdown {
-			continue
+	for i, c := range current {
+		if !matched[i] && c.fromMarkdown {
+			stale = append(stale, c)
 		}
-		if next < len(fromMarkdown) && c.Equivalent(desired[fromMarkdown[next]]) {
-			keep[fromMarkdown[next]] = true
-			next++
-			continue
-		}
-		stale = append(stale, c)
 	}
 	return keep, stale
 }
