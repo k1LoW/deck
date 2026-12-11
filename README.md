@@ -530,7 +530,7 @@ defaults:
 | `bodies` | `[]string` | List of body texts in the page |
 | `blockQuotes` | `[]string` | List of block quotes in the page |
 | `codeBlocks` | `[]CodeBlock` | List of code blocks in the page |
-| `images` | `[]Image` | List of images in the page |
+| `images` | `[]Image` | List of images in the page (does not include images converted from code blocks via `codeBlockToImageCommand`) |
 | `comments` | `[]string` | List of comments in the page |
 | `headings` | `map[int][]string` | Headings grouped by level |
 | `speakerNote` | `string` | Speaker note |
@@ -545,6 +545,7 @@ defaults:
 - `bodies[0].contains("TODO")` - Pages with TODO in first body text
 - `page > pageTotal - 3` - Last 3 pages
 - `images.size() >= 2` - Pages with 2 or more images
+- `images.size() > 0 || codeBlocks.size() > 0` - Pages with images, including code blocks converted to images (use only when `codeBlockToImageCommand` is set; otherwise `codeBlocks` also matches pages whose code blocks stay as text and have no image)
 
 ### Important notes
 
