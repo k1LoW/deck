@@ -99,11 +99,16 @@ func TestPlanOutsideImages(t *testing.T) {
 	notFromMarkdown := newImage(t, "img/social.png")
 	notFromMarkdownA := newImage(t, "testdata/test.png")
 	similar1, similar2 := newSimilarImages(t)
+	similar1Copy, err := NewImageFromCodeBlock(bytes.NewReader(similar1.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	tests := []struct {
 		name             string
 		desired          []*Image
 		placeholderCount int
+		placed           []*Image
 		current          []*Image
 		wantKeep         []bool
 		wantStale        []*Image
@@ -153,6 +158,14 @@ func TestPlanOutsideImages(t *testing.T) {
 			wantStale:        []*Image{similar2},
 		},
 		{
+			name:             "an image outside is not paired with the image a placeholder already holds",
+			desired:          []*Image{similar1, similar2},
+			placeholderCount: 1,
+			placed:           []*Image{similar1},
+			current:          []*Image{similar1Copy},
+			wantKeep:         []bool{false, true},
+		},
+		{
 			name:             "the same image twice is matched one to one",
 			desired:          []*Image{a, a},
 			placeholderCount: 0,
@@ -185,7 +198,7 @@ func TestPlanOutsideImages(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			keep, stale := planOutsideImages(tt.desired, tt.placeholderCount, tt.current)
+			keep, stale := planOutsideImages(tt.desired, tt.placeholderCount, tt.placed, tt.current)
 			if !slices.Equal(keep, tt.wantKeep) {
 				t.Errorf("keep = %v, want %v", keep, tt.wantKeep)
 			}
@@ -357,7 +370,7 @@ func TestImagesWithSamePixelsInDifferentBytes(t *testing.T) {
 		t.Error("a slide holding the same image twice, once encoded again, should equal the desired slide")
 	}
 
-	keep, stale := planOutsideImages([]*Image{a, a}, 0, []*Image{a, reencoded})
+	keep, stale := planOutsideImages([]*Image{a, a}, 0, nil, []*Image{a, reencoded})
 	if !slices.Equal(keep, []bool{true, true}) || len(stale) != 0 {
 		t.Errorf("keep = %v, stale = %d, want both kept and nothing stale", keep, len(stale))
 	}

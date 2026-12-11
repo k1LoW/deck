@@ -280,29 +280,32 @@ func (d *Deck) batchUpdate(ctx context.Context, requests []*slides.Request) erro
 }
 
 // planOutsideImages reports which desired images are already on the slide outside the image placeholders,
-// and which current images from Markdown are stale and must be deleted.
-// The desired images are paired with the current ones the way Slide.Equal pairs them, so a current image that is
-// closer to a desired placeholder image is not kept for a similar image outside the placeholders.
+// and which current images from Markdown are stale and must be deleted. placed holds the images now in the
+// placeholders and current the images outside them.
+// The desired images are paired with all current images the way Slide.Equal pairs them, so an image outside the
+// placeholders is not kept for a desired image that a placeholder already holds, nor for a similar image when a
+// closer one is wanted in a placeholder.
 // The order outside the placeholders does not matter, because Slide.Equal ignores it there. Recreating an image only
 // to reorder it would drop the position and size set by hand.
 // A current image pairs whether or not it is marked as from Markdown, because that mark is only its alt text,
 // which can be replaced in Google Slides, and images built with NewImage never get it.
 // Images in placeholders are never kept, because each placeholder is refilled with the image at its position.
-func planOutsideImages(desired []*Image, placeholderCount int, current []*Image) (keep []bool, stale []*Image) {
+func planOutsideImages(desired []*Image, placeholderCount int, placed, current []*Image) (keep []bool, stale []*Image) {
 	keep = make([]bool, len(desired))
 	kept := make([]bool, len(current))
-	// The tie breaker prefers keeping an image outside the placeholders over pairing it with a placeholder,
-	// which refills the placeholder anyway.
-	pair, _, _ := assignImages(desired, current, func(i, _ int) (bool, int) {
-		if i < placeholderCount {
-			return true, 1
+	all := slices.Concat(placed, current)
+	// The tie breaker prefers pairing a desired placeholder image with a placeholder image and a desired outside
+	// image with an outside image, which are the pairings Slide.Equal checks first.
+	pair, _, _ := assignImages(desired, all, func(i, j int) (bool, int) {
+		if (i < placeholderCount) == (j < len(placed)) {
+			return true, 0
 		}
-		return true, 0
+		return true, 1
 	})
-	for i, c := range pair {
-		if i >= placeholderCount && c >= 0 {
+	for i, j := range pair {
+		if i >= placeholderCount && j >= len(placed) {
 			keep[i] = true
-			kept[c] = true
+			kept[j-len(placed)] = true
 		}
 	}
 	for i, c := range current {
@@ -348,6 +351,7 @@ func (d *Deck) prepareToApplyPage(ctx context.Context, index int, slide *Slide, 
 		bodies                    []placeholder
 		imagePlaceholders         []placeholder
 		currentImages             []*Image
+		placedImages              []*Image
 		currentImageObjectIDMap   = map[*Image]string{} // key: *Image, value: objectID
 		currentTextBoxes          []*textBox
 		currentBlockquoteIDs      []string
@@ -359,6 +363,7 @@ func (d *Deck) prepareToApplyPage(ctx context.Context, index int, slide *Slide, 
 	if preloaded != nil {
 		currentImages = preloaded.currentImages
 		currentImageObjectIDMap = preloaded.currentImageObjectIDMap
+		placedImages = preloaded.placedImages
 	}
 
 	currentSlide = d.presentation.Slides[index]
@@ -394,6 +399,14 @@ func (d *Deck) prepareToApplyPage(ctx context.Context, index int, slide *Slide, 
 				x:        element.Transform.TranslateX,
 				y:        element.Transform.TranslateY,
 			})
+			if preloaded == nil && element.Image.ContentUrl != "" {
+				image, err := NewImage(element.Image.ContentUrl)
+				if err != nil {
+					return nil, fmt.Errorf("failed to create image from %s: %w", element.Image.ContentUrl, err)
+				}
+				image.link = imageLink(element.Image)
+				placedImages = append(placedImages, image)
+			}
 		case element.Image != nil && preloaded == nil:
 			// Only fetch images on demand if preloaded data is not available
 			var (
@@ -411,6 +424,7 @@ func (d *Deck) prepareToApplyPage(ctx context.Context, index int, slide *Slide, 
 					return nil, fmt.Errorf("failed to create image from %s: %w", element.Image.ContentUrl, err)
 				}
 			}
+			image.link = imageLink(element.Image)
 			currentImages = append(currentImages, image)
 			currentImageObjectIDMap[image] = element.ObjectId
 		case element.Shape != nil && element.Shape.ShapeType == "TEXT_BOX" && element.Shape.Text != nil:
@@ -492,7 +506,7 @@ func (d *Deck) prepareToApplyPage(ctx context.Context, index int, slide *Slide, 
 
 	// set images
 	sortPlaceholders(imagePlaceholders)
-	keepImages, staleImages := planOutsideImages(slide.Images, len(imagePlaceholders), currentImages)
+	keepImages, staleImages := planOutsideImages(slide.Images, len(imagePlaceholders), placedImages, currentImages)
 	for i, image := range slide.Images {
 		if keepImages[i] {
 			continue
