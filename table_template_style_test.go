@@ -115,13 +115,16 @@ func TestTemplateTextStyleChangeUpdatesTable(t *testing.T) {
 func TestTemplateTextStylesComparedByTablePosition(t *testing.T) {
 	t.Parallel()
 
-	style := &slides.TextStyle{FontFamily: "Roboto"}
-	d := &Deck{tableStyle: &TableStyle{
-		HeaderFirstCol:  &TableCellStyle{TextStyle: style},
-		HeaderOtherCols: &TableCellStyle{TextStyle: style},
-		DataFirstCol:    &TableCellStyle{TextStyle: style},
-		DataOtherCols:   &TableCellStyle{TextStyle: style},
-	}}
+	deckWithFont := func(fontFamily string) *Deck {
+		style := &slides.TextStyle{FontFamily: fontFamily}
+		return &Deck{tableStyle: &TableStyle{
+			HeaderFirstCol:  &TableCellStyle{TextStyle: style},
+			HeaderOtherCols: &TableCellStyle{TextStyle: style},
+			DataFirstCol:    &TableCellStyle{TextStyle: style},
+			DataOtherCols:   &TableCellStyle{TextStyle: style},
+		}}
+	}
+	d := deckWithFont("Roboto")
 	row := func(header bool, values ...string) *TableRow {
 		r := &TableRow{}
 		for _, v := range values {
@@ -135,19 +138,44 @@ func TestTemplateTextStylesComparedByTablePosition(t *testing.T) {
 		return readBackTable(t, d.renderTable(table), len(table.Rows), len(table.Rows[0].Cells))
 	}
 
-	before := Slides{convertToSlide(&slides.Page{PageElements: []*slides.PageElement{
-		{ObjectId: "edited", Description: "edited alt text", Table: readBack(notDeckCreated)},
-		{ObjectId: "table", Description: descriptionTableFromMarkdown, Table: readBack(deckCreated)},
-	}}, nil)}
-	after := Slides{{Tables: []*Table{notDeckCreated, deckCreated}}}
-	actions, err := generateActionsWithTableStyles(before, after, func(_ int, tables []*Table) []*tableRender {
-		return d.renderTables(tables)
-	})
-	if err != nil {
-		t.Fatal(err)
+	slideWith := func(firstDescription string) Slides {
+		return Slides{convertToSlide(&slides.Page{PageElements: []*slides.PageElement{
+			{ObjectId: "first", Description: firstDescription, Table: readBack(notDeckCreated)},
+			{ObjectId: "second", Description: descriptionTableFromMarkdown, Table: readBack(deckCreated)},
+		}}, nil)}
 	}
-	if len(actions) != 0 {
-		t.Fatalf("unchanged slide produced actions: %v", toActionLogs(actions))
+	after := Slides{{Tables: []*Table{notDeckCreated, deckCreated}}}
+
+	tests := []struct {
+		name             string
+		firstDescription string
+		fontFamily       string
+		wantUpdate       bool
+	}{
+		{name: "template unchanged", firstDescription: "edited alt text", fontFamily: "Roboto"},
+		// handleTableUpdates would recreate the tables of a slide that also holds a table deck did not create.
+		{name: "template changed with a table deck did not create", firstDescription: "edited alt text", fontFamily: "Lato"},
+		{name: "template changed with only deck-created tables", firstDescription: descriptionTableFromMarkdown, fontFamily: "Lato", wantUpdate: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			changed := deckWithFont(tt.fontFamily)
+			actions, err := generateActionsWithTableStyles(slideWith(tt.firstDescription), after, func(_ int, tables []*Table) []*tableRender {
+				return changed.renderTables(tables)
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.wantUpdate {
+				if len(actions) != 1 || actions[0].actionType != actionTypeUpdate {
+					t.Fatalf("expected one update, got %v", toActionLogs(actions))
+				}
+			} else if len(actions) != 0 {
+				t.Fatalf("unexpected actions: %v", toActionLogs(actions))
+			}
+		})
 	}
 }
 

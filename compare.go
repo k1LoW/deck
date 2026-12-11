@@ -38,13 +38,19 @@ func (s *Slide) tablesForComparison() []*Table {
 // tableTextStylesMatch is kept out of Equal because Equal drives slide pairing,
 // and a template-only style change must restyle the table without moving which slides pair up.
 func (s *Slide) tableTextStylesMatch(other *Slide) bool {
-	switch {
-	case s.slidesTables != nil && other.renderedTables != nil:
-		return tableTextStylesMatch(s.slidesTables, other.renderedTables)
-	case other.slidesTables != nil && s.renderedTables != nil:
-		return tableTextStylesMatch(other.slidesTables, s.renderedTables)
+	current, rendered := s.slidesTables, other.renderedTables
+	if current == nil || rendered == nil {
+		current, rendered = other.slidesTables, s.renderedTables
 	}
-	return true
+	if current == nil || rendered == nil {
+		return true
+	}
+	// handleTableUpdates maps only deck-created tables to the Markdown tables, so updating a slide that
+	// also holds a table deck did not create would recreate its tables instead of restyling them.
+	if slices.Contains(current, nil) {
+		return true
+	}
+	return tableTextStylesMatch(current, rendered)
 }
 
 func bodiesEqual(bodies1, bodies2 []*Body) bool {
