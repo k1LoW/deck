@@ -112,6 +112,45 @@ func TestTemplateTextStyleChangeUpdatesTable(t *testing.T) {
 	}
 }
 
+func TestTemplateTextStylesComparedByTablePosition(t *testing.T) {
+	t.Parallel()
+
+	style := &slides.TextStyle{FontFamily: "Roboto"}
+	d := &Deck{tableStyle: &TableStyle{
+		HeaderFirstCol:  &TableCellStyle{TextStyle: style},
+		HeaderOtherCols: &TableCellStyle{TextStyle: style},
+		DataFirstCol:    &TableCellStyle{TextStyle: style},
+		DataOtherCols:   &TableCellStyle{TextStyle: style},
+	}}
+	row := func(header bool, values ...string) *TableRow {
+		r := &TableRow{}
+		for _, v := range values {
+			r.Cells = append(r.Cells, &TableCell{IsHeader: header, Fragments: []*Fragment{{Value: v}}})
+		}
+		return r
+	}
+	notDeckCreated := &Table{Rows: []*TableRow{row(true, "A", "B"), row(false, "1", "2"), row(false, "3", "4")}}
+	deckCreated := &Table{Rows: []*TableRow{row(true, "C", "D"), row(false, "5", "6")}}
+	readBack := func(table *Table) *slides.Table {
+		return readBackTable(t, d.renderTable(table), len(table.Rows), len(table.Rows[0].Cells))
+	}
+
+	before := Slides{convertToSlide(&slides.Page{PageElements: []*slides.PageElement{
+		{ObjectId: "edited", Description: "edited alt text", Table: readBack(notDeckCreated)},
+		{ObjectId: "table", Description: descriptionTableFromMarkdown, Table: readBack(deckCreated)},
+	}}, nil)}
+	after := Slides{{Tables: []*Table{notDeckCreated, deckCreated}}}
+	actions, err := generateActionsWithTableStyles(before, after, func(_ int, tables []*Table) []*tableRender {
+		return d.renderTables(tables)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actions) != 0 {
+		t.Fatalf("unchanged slide produced actions: %v", toActionLogs(actions))
+	}
+}
+
 // readBackTable returns the table Google Slides reads back after applying the rendered requests
 // to an empty table. Like the API, it reports fully resolved styles, including properties the
 // requests never set, and setting a link underlines the text and gives it the hyperlink color.

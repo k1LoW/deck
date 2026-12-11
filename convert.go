@@ -86,6 +86,9 @@ func convertToSlide(p *slides.Page, layoutObjectIdMap map[string]*slides.Page) *
 				tables = append(tables, table)
 				if element.Description == descriptionTableFromMarkdown {
 					slidesTables = append(slidesTables, element.Table)
+				} else {
+					// A nil keeps later tables at the same index as in Tables, which Slide.Equal compares by position.
+					slidesTables = append(slidesTables, nil)
 				}
 			}
 		}
