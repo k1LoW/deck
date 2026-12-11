@@ -90,6 +90,9 @@ type Config struct {
 type CodeBlock struct {
 	Language string `json:"language,omitempty"`
 	Content  string `json:"content"`
+	// imagePos is the number of Markdown images that precede this code block in the page.
+	// It is kept out of JSON so that adding it does not change the parsed contents format.
+	imagePos int
 }
 
 // Content represents a single slide content.
@@ -294,8 +297,7 @@ func (contents Contents) toSlides(ctx context.Context, codeBlockToImageCmd strin
 			// Skip ignored contents
 			continue
 		}
-		var images []*deck.Image
-		images = append(images, content.Images...)
+		images := content.Images
 		if codeBlockToImageCmd != "" && len(content.CodeBlocks) > 0 {
 			mu := sync.Mutex{}
 			eg := errgroup.Group{}
@@ -315,9 +317,7 @@ func (contents Contents) toSlides(ctx context.Context, codeBlockToImageCmd strin
 			if err := eg.Wait(); err != nil {
 				return nil, fmt.Errorf("failed to convert code blocks to images: %w", err)
 			}
-			for i := range content.CodeBlocks {
-				images = append(images, blockMap[i])
-			}
+			images = mergeImagesInDocumentOrder(content.Images, content.CodeBlocks, blockMap)
 		}
 		slide := &deck.Slide{
 			Layout:         content.Layout,
@@ -340,6 +340,23 @@ func (contents Contents) toSlides(ctx context.Context, codeBlockToImageCmd strin
 		slides = append(slides, slide)
 	}
 	return slides, nil
+}
+
+// mergeImagesInDocumentOrder interleaves code block images with Markdown images in the order they appear
+// in the page, because image placeholders are filled by index.
+func mergeImagesInDocumentOrder(mdImages []*deck.Image, codeBlocks []*CodeBlock, codeBlockImages map[int]*deck.Image) []*deck.Image {
+	images := make([]*deck.Image, 0, len(mdImages)+len(codeBlocks))
+	ci := 0
+	for i := 0; i <= len(mdImages); i++ {
+		for ci < len(codeBlocks) && codeBlocks[ci].imagePos <= i {
+			images = append(images, codeBlockImages[ci])
+			ci++
+		}
+		if i < len(mdImages) {
+			images = append(images, mdImages[i])
+		}
+	}
+	return images
 }
 
 func walkContents(doc ast.Node, baseDir string, b []byte, content *Content, titleLevel int, breaks bool) error {
@@ -497,7 +514,8 @@ func walkContents(doc ast.Node, baseDir string, b []byte, content *Content, titl
 			case *ast.CodeBlock:
 				c := v.Lines().Value(b)
 				content.CodeBlocks = append(content.CodeBlocks, &CodeBlock{
-					Content: string(c),
+					Content:  string(c),
+					imagePos: len(content.Images),
 				})
 			case *ast.FencedCodeBlock:
 				lang := v.Language(b)
@@ -505,6 +523,7 @@ func walkContents(doc ast.Node, baseDir string, b []byte, content *Content, titl
 				content.CodeBlocks = append(content.CodeBlocks, &CodeBlock{
 					Language: string(lang),
 					Content:  string(c),
+					imagePos: len(content.Images),
 				})
 			case *east.Table:
 				table, err := parseTable(v, baseDir, b, breaks)
@@ -521,6 +540,9 @@ func walkContents(doc ast.Node, baseDir string, b []byte, content *Content, titl
 					if err := walkContents(v, baseDir, b, blockQuoteContent, 1, breaks); err != nil {
 						return ast.WalkStop, err
 					}
+				}
+				for _, cb := range blockQuoteContent.CodeBlocks {
+					cb.imagePos += len(content.Images)
 				}
 				content.CodeBlocks = append(content.CodeBlocks, blockQuoteContent.CodeBlocks...)
 				content.Images = append(content.Images, blockQuoteContent.Images...)

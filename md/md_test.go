@@ -3,10 +3,15 @@ package md
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"image"
+	"image/png"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/tenntenn/golden"
@@ -481,5 +486,71 @@ func TestCRLFSupport(t *testing.T) {
 
 	if string(lfJSON) != string(crlfFromFileJSON) {
 		t.Errorf("ParseFile with CRLF and Parse with LF produce different results.\nLF Parse result:\n%s\n\nCRLF ParseFile result:\n%s", string(lfJSON), string(crlfFromFileJSON))
+	}
+}
+
+func TestToSlidesKeepsCodeBlockImagesInDocumentOrder(t *testing.T) {
+	dir := t.TempDir()
+	writeTestPNG := func(name string, w, h int) {
+		t.Helper()
+		img := image.NewRGBA(image.Rect(0, 0, w, h))
+		f, err := os.Create(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := png.Encode(f, img); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeTestPNG("a.png", 10, 20)
+	writeTestPNG("b.png", 20, 10)
+	writeTestPNG("code.png", 30, 30)
+	cmd := fmt.Sprintf("cat %s", filepath.Join(dir, "code.png"))
+	const codeBlock = "```mermaid\ngraph TD\n  A --> B\n```\n"
+
+	tests := []struct {
+		name string
+		md   string
+		want []string
+	}{
+		{"code block first", "# T\n\n" + codeBlock + "\n![a](a.png)\n", []string{"code", "a.png"}},
+		{"code block between images", "# T\n\n![a](a.png)\n\n" + codeBlock + "\n![b](b.png)\n", []string{"a.png", "code", "b.png"}},
+		{"code block last", "# T\n\n![a](a.png)\n\n" + codeBlock, []string{"a.png", "code"}},
+		{"code block in blockquote after image", "# T\n\n![a](a.png)\n\n> quote\n>\n> " + strings.ReplaceAll(strings.TrimSuffix(codeBlock, "\n"), "\n", "\n> ") + "\n\n![b](b.png)\n", []string{"a.png", "code", "b.png"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := Parse(dir, []byte(tt.md), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			slides, err := m.ToSlides(context.Background(), cmd)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(slides) != 1 {
+				t.Fatalf("got %d slides, want 1", len(slides))
+			}
+			var got []string
+			for _, img := range slides[0].Images {
+				b, err := json.Marshal(img)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var v struct{ URL string }
+				if err := json.Unmarshal(b, &v); err != nil {
+					t.Fatal(err)
+				}
+				if v.URL == "" {
+					got = append(got, "code")
+				} else {
+					got = append(got, filepath.Base(v.URL))
+				}
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
