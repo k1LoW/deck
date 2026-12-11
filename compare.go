@@ -22,7 +22,7 @@ func (s *Slide) Equal(other *Slide) bool {
 		slices.Equal(s.Titles, other.Titles) &&
 		slices.Equal(s.Subtitles, other.Subtitles) &&
 		bodiesEqual(s.Bodies, other.Bodies) &&
-		imagesEquivalent(s.Images, other.Images) &&
+		imagesInOrder(s.Images, other.Images) &&
 		blockQuotesEqual(s.BlockQuotes, other.BlockQuotes) &&
 		tablesEqual(s.tablesForComparison(), other.tablesForComparison()) &&
 		s.SpeakerNote == other.SpeakerNote
@@ -59,6 +59,18 @@ func bodiesEqual(bodies1, bodies2 []*Body) bool {
 	})
 }
 
+// imagesInOrder reports whether both lists hold the same images in the same order.
+// Images are placed into the image placeholders in order, so the order is part of
+// what the slide shows and a reorder alone has to make the slides differ.
+func imagesInOrder(images1, images2 []*Image) bool {
+	return slices.EqualFunc(images1, images2, func(a, b *Image) bool {
+		return a.Equivalent(b)
+	})
+}
+
+// imagesEquivalent reports whether both lists hold the same images, whatever their order.
+// It stays order-insensitive because getSimilarity uses it to pair a reordered slide with
+// the slide it replaces, and pairing must not depend on the order.
 func imagesEquivalent(images1, images2 []*Image) bool {
 	sorted1 := make([]*Image, len(images1))
 	copy(sorted1, images1)

@@ -992,8 +992,8 @@ func contentEqual(old, new *Content) bool {
 			}
 			imageChecksums2 = append(imageChecksums2, img.Checksum())
 		}
-		slices.Sort(imageChecksums1)
-		slices.Sort(imageChecksums2)
+		// The order is part of the comparison: images go into the image placeholders in order,
+		// so a page that only reorders its images has changed.
 		if !slices.Equal(imageChecksums1, imageChecksums2) {
 			return false
 		}
