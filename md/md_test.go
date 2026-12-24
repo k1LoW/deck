@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+	"github.com/k1LoW/deck"
 	"github.com/tenntenn/golden"
 )
 
@@ -113,6 +115,32 @@ func TestValidateKeys(t *testing.T) {
 			_, err := Parse("../testdata", []byte(tt.src), nil)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("Parse() error = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestParseContentKeepsAllInlineText(t *testing.T) {
+	del := func(v string) *deck.Fragment { return &deck.Fragment{Value: v, StyleName: deck.StyleDel} }
+	delBold := del("two")
+	delBold.Bold = true
+	tests := []struct {
+		in   string
+		want []*deck.Fragment
+	}{
+		{"~~one **two** three~~ four", []*deck.Fragment{del("one "), delBold, del(" three"), {Value: " four"}}},
+		{"~~one\ntwo~~", []*deck.Fragment{del("one two")}},
+		{"one ~~<span></span>~~ two", []*deck.Fragment{{Value: "one  two"}}},
+		{"run `one\ntwo` now", []*deck.Fragment{{Value: "run "}, {Value: "one two", Code: true}, {Value: " now"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.in, func(t *testing.T) {
+			got, err := ParseContent(".", []byte(tt.in), false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(tt.want, got.Bodies[0].Paragraphs[0].Fragments); diff != "" {
+				t.Error(diff)
 			}
 		})
 	}
