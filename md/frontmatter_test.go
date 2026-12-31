@@ -409,7 +409,7 @@ func TestApplyFrontmatterToMD_CRLF(t *testing.T) {
 }
 
 func TestApplyFrontmatterToMD_LineEndings(t *testing.T) {
-	// Fixtures without "\r" run as is (LF) and with every "\n" replaced by "\r\n" (CRLF).
+	// Fixtures are written with LF and also run with every "\n" replaced by CRLF and by CR.
 	tests := []struct {
 		name string
 		in   string
@@ -448,11 +448,31 @@ func TestApplyFrontmatterToMD_LineEndings(t *testing.T) {
 		{
 			name: "value with an escaped CRLF",
 			in:   "---\ndescription: \"a\\r\\nb\"\n---\n# Content\n",
-			want: "---\ndescription: |-\n  a\n  b\npresentationID: new-id\n---\n# Content\n",
+			want: "---\ndescription: \"a\\r\\nb\"\npresentationID: new-id\n---\n# Content\n",
+		},
+		{
+			name: "value with an escaped CR",
+			in:   "---\ndescription: \"a\\rb\"\n---\n# Content\n",
+			want: "---\ndescription: \"a\\rb\"\npresentationID: new-id\n---\n# Content\n",
+		},
+		{
+			name: "value with a trailing escaped CR",
+			in:   "---\ndescription: \"a\\r\"\n---\n# Content\n",
+			want: "---\ndescription: \"a\\r\"\npresentationID: new-id\n---\n# Content\n",
+		},
+		{
+			name: "value with an escaped LF and CR",
+			in:   "---\ndescription: \"a\\n\\rb\"\nauthor: John\n---\n# Content\n",
+			want: "---\nauthor: John\ndescription: \"a\\n\\rb\"\npresentationID: new-id\n---\n# Content\n",
+		},
+		{
+			name: "nested values with an escaped CR",
+			in:   "---\nmeta:\n  list:\n  - \"a\\rb\"\n  - key: \"c\\r\\nd\"\n---\n# Content\n",
+			want: "---\nmeta:\n  list:\n  - \"a\\rb\"\n  - key: \"c\\r\\nd\"\npresentationID: new-id\n---\n# Content\n",
 		},
 	}
 	for _, tt := range tests {
-		for _, le := range []struct{ name, nl string }{{"LF", "\n"}, {"CRLF", "\r\n"}} {
+		for _, le := range []struct{ name, nl string }{{"LF", "\n"}, {"CRLF", "\r\n"}, {"CR", "\r"}} {
 			t.Run(tt.name+"/"+le.name, func(t *testing.T) {
 				in := strings.ReplaceAll(tt.in, "\n", le.nl)
 				want := strings.ReplaceAll(tt.want, "\n", le.nl)
@@ -499,7 +519,7 @@ func TestApplyFrontmatterToMD_MixedLineEndings(t *testing.T) {
 
 func TestApplyFrontmatterToMD_KeepsMultiLineQuotedValue(t *testing.T) {
 	const in = "---\ndescription: \"a\n  b\n\n  c\"\n---\n# Content\n"
-	for _, le := range []struct{ name, nl string }{{"LF", "\n"}, {"CRLF", "\r\n"}} {
+	for _, le := range []struct{ name, nl string }{{"LF", "\n"}, {"CRLF", "\r\n"}, {"CR", "\r"}} {
 		t.Run(le.name, func(t *testing.T) {
 			got := applyFrontmatter(t, strings.ReplaceAll(in, "\n", le.nl))
 			fm := strings.SplitN(string(normalizeNewlines([]byte(got))), "---\n", 3)[1]

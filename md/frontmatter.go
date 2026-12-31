@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 
 	"github.com/goccy/go-yaml"
@@ -57,13 +58,11 @@ func ApplyFrontmatterToMD(mdFile, title, presentationID string) (err error) {
 	frontmatter["presentationID"] = presentationID
 
 	// Marshal frontmatter back to YAML
-	frontmatterYAML, err := yaml.Marshal(frontmatter)
+	frontmatterYAML, err := yaml.Marshal(quoteCR(frontmatter))
 	if err != nil {
 		return fmt.Errorf("failed to encode frontmatter: %w", err)
 	}
-	// yaml.Marshal can emit CRLF by itself for a value that contains "\r\n",
-	// so normalize before converting to the file's line ending.
-	frontmatterYAML = bytes.TrimSpace(normalizeNewlines(frontmatterYAML))
+	frontmatterYAML = bytes.TrimSpace(frontmatterYAML)
 
 	// A delimiter at the top of the body becomes the closing delimiter.
 	// Write it again instead of reusing it, because its line ending may differ.
@@ -99,13 +98,46 @@ func normalizeNewlines(b []byte) []byte {
 	return bytes.ReplaceAll(b, []byte("\r"), []byte("\n"))
 }
 
-// detectNewline returns the line ending of the first LF-terminated line in b.
-// It returns LF when b has no such line.
+// detectNewline returns the line ending of the first line of b.
+// It returns LF when b has no line ending.
 func detectNewline(b []byte) string {
-	if i := bytes.IndexByte(b, '\n'); i > 0 && b[i-1] == '\r' {
+	i := bytes.IndexAny(b, "\r\n")
+	switch {
+	case i < 0 || b[i] == '\n':
+		return "\n"
+	case bytes.HasPrefix(b[i:], []byte("\r\n")):
 		return "\r\n"
+	default:
+		return "\r"
 	}
-	return "\n"
+}
+
+// quotedString is a string that is always written as an escaped double-quoted scalar.
+type quotedString string
+
+func (s quotedString) MarshalYAML() ([]byte, error) {
+	return []byte(strconv.Quote(string(s))), nil
+}
+
+// quoteCR returns v with every string value that contains CR turned into a quotedString.
+// yaml.Marshal would write such a string as a block scalar holding the raw CR,
+// which does not read back as the same value and can even be invalid YAML.
+func quoteCR(v any) any {
+	switch v := v.(type) {
+	case string:
+		if strings.Contains(v, "\r") {
+			return quotedString(v)
+		}
+	case map[string]any:
+		for k, e := range v {
+			v[k] = quoteCR(e)
+		}
+	case []any:
+		for i, e := range v {
+			v[i] = quoteCR(e)
+		}
+	}
+	return v
 }
 
 // skipLines returns b without its first n lines.
