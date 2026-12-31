@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/goccy/go-yaml"
 	"github.com/google/go-cmp/cmp"
 	"github.com/k1LoW/deck/config"
 )
@@ -405,4 +406,138 @@ func TestApplyFrontmatterToMD_CRLF(t *testing.T) {
 	if string(got) != want {
 		t.Errorf("Content mismatch:\nGot:\n%q\n\nWant:\n%q", got, want)
 	}
+}
+
+func TestApplyFrontmatterToMD_LineEndings(t *testing.T) {
+	// Fixtures without "\r" run as is (LF) and with every "\n" replaced by "\r\n" (CRLF).
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			name: "empty frontmatter",
+			in:   "---\n---\n# Content\n",
+			want: "---\npresentationID: new-id\n---\n# Content\n",
+		},
+		{
+			name: "comment-only frontmatter",
+			in:   "---\n# comment\n---\n# Content\n",
+			want: "---\npresentationID: new-id\n---\n# Content\n",
+		},
+		{
+			name: "multi-line quoted value",
+			in:   "---\ndescription: \"a\n  b\n\n  c\"\n---\n# Content\n",
+			want: "---\ndescription: |-\n  a b\n  c\npresentationID: new-id\n---\n# Content\n",
+		},
+		{
+			name: "without frontmatter",
+			in:   "# Content\n\ntext\n",
+			want: "---\npresentationID: new-id\n---\n# Content\n\ntext\n",
+		},
+		{
+			name: "body starts with a delimiter",
+			in:   "---\nauthor: John\n---\n---\n# Content\n",
+			want: "---\nauthor: John\npresentationID: new-id\n---\n# Content\n",
+		},
+		{
+			name: "unparsable frontmatter",
+			in:   "---\nauthor: [\n---\n# Content\n",
+			want: "---\npresentationID: new-id\n---\nauthor: [\n---\n# Content\n",
+		},
+		{
+			name: "value with an escaped CRLF",
+			in:   "---\ndescription: \"a\\r\\nb\"\n---\n# Content\n",
+			want: "---\ndescription: |-\n  a\n  b\npresentationID: new-id\n---\n# Content\n",
+		},
+	}
+	for _, tt := range tests {
+		for _, le := range []struct{ name, nl string }{{"LF", "\n"}, {"CRLF", "\r\n"}} {
+			t.Run(tt.name+"/"+le.name, func(t *testing.T) {
+				in := strings.ReplaceAll(tt.in, "\n", le.nl)
+				want := strings.ReplaceAll(tt.want, "\n", le.nl)
+				assertApplyFrontmatter(t, in, want)
+			})
+		}
+	}
+}
+
+func TestApplyFrontmatterToMD_MixedLineEndings(t *testing.T) {
+	// The first line decides the line ending of the frontmatter, and the body stays as is.
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			name: "LF first, CRLF closing delimiter",
+			in:   "---\nauthor: John\r\n---\r\n# Content\ntext\r\n",
+			want: "---\nauthor: John\npresentationID: new-id\n---\n# Content\ntext\r\n",
+		},
+		{
+			name: "CRLF first, LF closing delimiter",
+			in:   "---\r\nauthor: John\n---\n# Content\r\ntext\n",
+			want: "---\r\nauthor: John\r\npresentationID: new-id\r\n---\r\n# Content\r\ntext\n",
+		},
+		{
+			name: "LF first, body starts with a CRLF delimiter",
+			in:   "---\nauthor: John\n---\n---\r\n# Content\n",
+			want: "---\nauthor: John\npresentationID: new-id\n---\n# Content\n",
+		},
+		{
+			name: "CRLF first, without frontmatter",
+			in:   "# Content\r\ntext\n",
+			want: "---\r\npresentationID: new-id\r\n---\r\n# Content\r\ntext\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assertApplyFrontmatter(t, tt.in, tt.want)
+		})
+	}
+}
+
+func TestApplyFrontmatterToMD_KeepsMultiLineQuotedValue(t *testing.T) {
+	const in = "---\ndescription: \"a\n  b\n\n  c\"\n---\n# Content\n"
+	for _, le := range []struct{ name, nl string }{{"LF", "\n"}, {"CRLF", "\r\n"}} {
+		t.Run(le.name, func(t *testing.T) {
+			got := applyFrontmatter(t, strings.ReplaceAll(in, "\n", le.nl))
+			fm := strings.SplitN(string(normalizeNewlines([]byte(got))), "---\n", 3)[1]
+			var m map[string]any
+			if err := yaml.Unmarshal([]byte(fm), &m); err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff("a b\nc", m["description"]); diff != "" {
+				t.Errorf("description mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// assertApplyFrontmatter compares exact bytes, because trimming would hide line ending mistakes.
+func assertApplyFrontmatter(t *testing.T, in, want string) {
+	t.Helper()
+	got := applyFrontmatter(t, in)
+	if got != want {
+		t.Errorf("Content mismatch:\nGot:\n%q\n\nWant:\n%q", got, want)
+	}
+	if again := applyFrontmatter(t, got); again != got {
+		t.Errorf("Second apply changed the content:\nGot:\n%q\n\nWant:\n%q", again, got)
+	}
+}
+
+func applyFrontmatter(t *testing.T, in string) string {
+	t.Helper()
+	f := filepath.Join(t.TempDir(), "test.md")
+	if err := os.WriteFile(f, []byte(in), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ApplyFrontmatterToMD(f, "", "new-id"); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

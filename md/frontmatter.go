@@ -27,31 +27,26 @@ func ApplyFrontmatterToMD(mdFile, title, presentationID string) (err error) {
 		return fmt.Errorf("failed to read file: %w", err)
 	}
 
-	// Files saved with CRLF line endings use "---\r\n" as the delimiter.
-	// Keep the file's line ending style so that an existing frontmatter is
-	// recognized (and not duplicated) and the written lines stay consistent.
-	fmSep := "---\n"
-	nl := "\n"
-	if bytes.HasPrefix(content, []byte("---\r\n")) {
-		fmSep = "---\r\n"
-		nl = "\r\n"
-	}
+	// Detect the frontmatter on an LF-normalized copy, the same way Parse does.
+	// The body is still taken from the original content, because its line endings
+	// are not ours to rewrite.
+	const sep = "---\n"
+	nl := detectNewline(content)
+	normalized := normalizeNewlines(content)
 
-	// Check if content starts with frontmatter
-	var frontmatter = make(map[string]any)
-	var bodyContent = content
+	frontmatter := make(map[string]any)
+	body, normalizedBody := content, normalized
 
-	if bytes.HasPrefix(content, []byte(fmSep)) {
-		// May have frontmatter, parse it
-		stuffs := bytes.SplitN(content, []byte(fmSep), 3)
-		if len(stuffs) == 3 {
-			maybeFrontmatter := stuffs[1]
-			maybeBody := stuffs[2]
-			var fm = make(map[string]any)
-			if err := yaml.Unmarshal(maybeFrontmatter, &fm); err == nil {
+	if stuffs := bytes.SplitN(normalized, []byte(sep), 3); len(stuffs) == 3 && len(stuffs[0]) == 0 {
+		var fm map[string]any
+		if err := yaml.Unmarshal(stuffs[1], &fm); err == nil {
+			// fm is nil when the frontmatter is empty or has only comments.
+			if fm != nil {
 				frontmatter = fm
-				bodyContent = maybeBody
 			}
+			normalizedBody = stuffs[2]
+			// +2 for the opening and closing delimiter lines.
+			body = skipLines(content, bytes.Count(stuffs[1], []byte("\n"))+2)
 		}
 	}
 
@@ -66,18 +61,21 @@ func ApplyFrontmatterToMD(mdFile, title, presentationID string) (err error) {
 	if err != nil {
 		return fmt.Errorf("failed to encode frontmatter: %w", err)
 	}
-	// Remove trailing newline from YAML output if present
-	frontmatterYAML = bytes.TrimSpace(frontmatterYAML)
+	// yaml.Marshal can emit CRLF by itself for a value that contains "\r\n",
+	// so normalize before converting to the file's line ending.
+	frontmatterYAML = bytes.TrimSpace(normalizeNewlines(frontmatterYAML))
+
+	// A delimiter at the top of the body becomes the closing delimiter.
+	// Write it again instead of reusing it, because its line ending may differ.
+	if bytes.HasPrefix(normalizedBody, []byte(sep)) {
+		body = skipLines(body, 1)
+	}
 
 	// Combine frontmatter and body
+	header := sep + string(frontmatterYAML) + "\n" + sep
 	var newContent bytes.Buffer
-	newContent.WriteString(fmSep)
-	newContent.WriteString(strings.ReplaceAll(string(frontmatterYAML), "\n", nl))
-	newContent.WriteString(nl)
-	if !bytes.HasPrefix(bodyContent, []byte(fmSep)) {
-		newContent.WriteString(fmSep)
-	}
-	newContent.Write(bodyContent)
+	newContent.WriteString(strings.ReplaceAll(header, "\n", nl))
+	newContent.Write(body)
 
 	dir := filepath.Dir(mdFile)
 	if dir != "" && dir != "." {
@@ -90,6 +88,40 @@ func ApplyFrontmatterToMD(mdFile, title, presentationID string) (err error) {
 		return fmt.Errorf("failed to write file: %w", err)
 	}
 	return nil
+}
+
+// normalizeNewlines converts CRLF and CR to LF.
+func normalizeNewlines(b []byte) []byte {
+	if !bytes.Contains(b, []byte("\r")) {
+		return b
+	}
+	b = bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n"))
+	return bytes.ReplaceAll(b, []byte("\r"), []byte("\n"))
+}
+
+// detectNewline returns the line ending of the first LF-terminated line in b.
+// It returns LF when b has no such line.
+func detectNewline(b []byte) string {
+	if i := bytes.IndexByte(b, '\n'); i > 0 && b[i-1] == '\r' {
+		return "\r\n"
+	}
+	return "\n"
+}
+
+// skipLines returns b without its first n lines.
+// It counts CRLF, CR and LF as one line ending each, like normalizeNewlines.
+func skipLines(b []byte, n int) []byte {
+	for range n {
+		i := bytes.IndexAny(b, "\r\n")
+		if i < 0 {
+			return nil
+		}
+		if bytes.HasPrefix(b[i:], []byte("\r\n")) {
+			i++
+		}
+		b = b[i+1:]
+	}
+	return b
 }
 
 func (fm *Frontmatter) applyConfig(cfg *config.Config) *Frontmatter {
