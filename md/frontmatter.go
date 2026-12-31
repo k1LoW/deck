@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 
 	"github.com/goccy/go-yaml"
 	"github.com/k1LoW/deck/config"
@@ -26,7 +27,15 @@ func ApplyFrontmatterToMD(mdFile, title, presentationID string) (err error) {
 		return fmt.Errorf("failed to read file: %w", err)
 	}
 
-	const fmSep = "---\n"
+	// Files saved with CRLF line endings use "---\r\n" as the delimiter.
+	// Keep the file's line ending style so that an existing frontmatter is
+	// recognized (and not duplicated) and the written lines stay consistent.
+	fmSep := "---\n"
+	nl := "\n"
+	if bytes.HasPrefix(content, []byte("---\r\n")) {
+		fmSep = "---\r\n"
+		nl = "\r\n"
+	}
 
 	// Check if content starts with frontmatter
 	var frontmatter = make(map[string]any)
@@ -63,8 +72,8 @@ func ApplyFrontmatterToMD(mdFile, title, presentationID string) (err error) {
 	// Combine frontmatter and body
 	var newContent bytes.Buffer
 	newContent.WriteString(fmSep)
-	newContent.Write(frontmatterYAML)
-	newContent.WriteString("\n")
+	newContent.WriteString(strings.ReplaceAll(string(frontmatterYAML), "\n", nl))
+	newContent.WriteString(nl)
 	if !bytes.HasPrefix(bodyContent, []byte(fmSep)) {
 		newContent.WriteString(fmSep)
 	}

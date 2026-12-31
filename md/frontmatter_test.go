@@ -387,3 +387,22 @@ func TestApplyConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestApplyFrontmatterToMD_CRLF(t *testing.T) {
+	tmpFile := filepath.Join(t.TempDir(), "test.md")
+	initial := "---\r\ntitle: Existing Title\r\nauthor: John\r\n---\r\n# Content\r\n"
+	if err := os.WriteFile(tmpFile, []byte(initial), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ApplyFrontmatterToMD(tmpFile, "", "new-id"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(tmpFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "---\r\nauthor: John\r\npresentationID: new-id\r\ntitle: Existing Title\r\n---\r\n# Content\r\n"
+	if string(got) != want {
+		t.Errorf("Content mismatch:\nGot:\n%q\n\nWant:\n%q", got, want)
+	}
+}
