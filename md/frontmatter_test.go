@@ -505,6 +505,16 @@ func TestApplyFrontmatterToMD_MixedLineEndings(t *testing.T) {
 			want: "---\nauthor: John\npresentationID: new-id\n---\n# Content\n",
 		},
 		{
+			name: "CR first, body starts with an empty LF line",
+			in:   "---\rauthor: John\r---\n\n# Content\n",
+			want: "---\rauthor: John\rpresentationID: new-id\r---\n\n# Content\n",
+		},
+		{
+			name: "CR first, empty LF line after a second delimiter",
+			in:   "---\rauthor: John\r---\r---\n\n# Content\n",
+			want: "---\rauthor: John\rpresentationID: new-id\r---\n\n# Content\n",
+		},
+		{
 			name: "CRLF first, without frontmatter",
 			in:   "# Content\r\ntext\n",
 			want: "---\r\npresentationID: new-id\r\n---\r\n# Content\r\ntext\n",

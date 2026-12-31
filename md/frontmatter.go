@@ -74,6 +74,12 @@ func ApplyFrontmatterToMD(mdFile, title, presentationID string) (err error) {
 	header := sep + string(frontmatterYAML) + "\n" + sep
 	var newContent bytes.Buffer
 	newContent.WriteString(strings.ReplaceAll(header, "\n", nl))
+	// A CR followed by the body's LF would read as one CRLF and swallow that empty line.
+	// End the closing delimiter with LF then, as it did in the original content.
+	if nl == "\r" && bytes.HasPrefix(body, []byte("\n")) {
+		newContent.Truncate(newContent.Len() - len(nl))
+		newContent.WriteString("\n")
+	}
 	newContent.Write(body)
 
 	dir := filepath.Dir(mdFile)
