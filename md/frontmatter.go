@@ -40,8 +40,8 @@ func ApplyFrontmatterToMD(mdFile, title, presentationID string) (err error) {
 
 	if stuffs := bytes.SplitN(normalized, []byte(sep), 3); len(stuffs) == 3 && len(stuffs[0]) == 0 {
 		var fm map[string]any
-		if err := yaml.Unmarshal(stuffs[1], &fm); err == nil {
-			// fm is nil when the frontmatter is empty or has only comments.
+		if err := yaml.Unmarshal(stuffs[1], &fm); err == nil && !isKeyless(stuffs[1]) {
+			// fm is nil when the frontmatter is blank.
 			if fm != nil {
 				frontmatter = fm
 			}
@@ -93,6 +93,19 @@ func ApplyFrontmatterToMD(mdFile, title, presentationID string) (err error) {
 		return fmt.Errorf("failed to write file: %w", err)
 	}
 	return nil
+}
+
+// isKeyless reports whether the section between the first two delimiters has
+// text but yields no key. Such a section belongs to the body, because a comment
+// like "# Title slide" is also a Markdown heading and dropping it would lose a slide.
+// A decode error does not make it keyless, because a map rejects some valid
+// mappings that Frontmatter accepts, such as one with an alias to a list as a key.
+func isKeyless(section []byte) bool {
+	if len(bytes.TrimSpace(section)) == 0 {
+		return false
+	}
+	var fields map[string]any
+	return yaml.Unmarshal(section, &fields) == nil && len(fields) == 0
 }
 
 // normalizeNewlines converts CRLF and CR to LF.
