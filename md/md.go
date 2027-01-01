@@ -150,11 +150,12 @@ func Parse(baseDir string, b []byte, cfg *config.Config) (_ *MD, err error) {
 	if mayHaveFrontmatter {
 		stuff := bytes.SplitN(bytes.TrimPrefix(b, sep), sep, 2)
 		if len(stuff) == 2 {
-			frontmatter = &Frontmatter{}
-			if err := yaml.Unmarshal(stuff[0], frontmatter); err == nil {
-				b = stuff[1]
-			} else {
-				frontmatter = nil
+			if _, ok := decodeFrontmatter(stuff[0]); ok {
+				var fm Frontmatter
+				if err := yaml.Unmarshal(stuff[0], &fm); err == nil {
+					frontmatter = &fm
+					b = stuff[1]
+				}
 			}
 		}
 	}

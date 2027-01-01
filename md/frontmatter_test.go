@@ -105,6 +105,79 @@ tags:
 	}
 }
 
+func TestParse_FrontmatterDetection(t *testing.T) {
+	// Fixtures are written with LF and also run with every "\n" replaced by CRLF.
+	tests := []struct {
+		name            string
+		in              string
+		wantFrontmatter *Frontmatter
+		wantTitles      [][]string // titles of each slide
+	}{
+		{
+			name:            "comment-only section is the first slide",
+			in:              "---\n# Title slide\n---\n# Content\n",
+			wantFrontmatter: nil,
+			wantTitles:      [][]string{{"Title slide"}, {"Content"}},
+		},
+		{
+			name:            "comment-only section with several headings",
+			in:              "---\n\n# Title slide\n\n## Subtitle\n\n---\n\n# Content\n",
+			wantFrontmatter: nil,
+			wantTitles:      [][]string{{"Title slide"}, {"Content"}},
+		},
+		{
+			name:            "section with no keys",
+			in:              "---\n{}\n\n---\n# Content\n",
+			wantFrontmatter: nil,
+			wantTitles:      [][]string{nil, {"Content"}},
+		},
+		{
+			name:            "empty frontmatter",
+			in:              "---\n---\n# Content\n",
+			wantFrontmatter: &Frontmatter{},
+			wantTitles:      [][]string{{"Content"}},
+		},
+		{
+			name:            "blank frontmatter",
+			in:              "---\n  \n\n---\n# Content\n",
+			wantFrontmatter: &Frontmatter{},
+			wantTitles:      [][]string{{"Content"}},
+		},
+		{
+			name:            "comment and known key",
+			in:              "---\n# comment\ntitle: Test\n---\n# Content\n",
+			wantFrontmatter: &Frontmatter{Title: "Test"},
+			wantTitles:      [][]string{{"Content"}},
+		},
+		{
+			name:            "only an unknown key",
+			in:              "---\nauthor: John\n---\n# Content\n",
+			wantFrontmatter: &Frontmatter{},
+			wantTitles:      [][]string{{"Content"}},
+		},
+	}
+	for _, tt := range tests {
+		for _, le := range []struct{ name, nl string }{{"LF", "\n"}, {"CRLF", "\r\n"}} {
+			t.Run(tt.name+"/"+le.name, func(t *testing.T) {
+				got, err := Parse(".", []byte(strings.ReplaceAll(tt.in, "\n", le.nl)), nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if diff := cmp.Diff(tt.wantFrontmatter, got.Frontmatter); diff != "" {
+					t.Errorf("Frontmatter mismatch (-want +got):\n%s", diff)
+				}
+				var titles [][]string
+				for _, c := range got.Contents {
+					titles = append(titles, c.Titles)
+				}
+				if diff := cmp.Diff(tt.wantTitles, titles); diff != "" {
+					t.Errorf("Titles mismatch (-want +got):\n%s", diff)
+				}
+			})
+		}
+	}
+}
+
 func TestApplyFrontmatterToMD(t *testing.T) {
 	tests := []struct {
 		name            string
@@ -421,9 +494,29 @@ func TestApplyFrontmatterToMD_LineEndings(t *testing.T) {
 			want: "---\npresentationID: new-id\n---\n# Content\n",
 		},
 		{
-			name: "comment-only frontmatter",
-			in:   "---\n# comment\n---\n# Content\n",
+			name: "blank frontmatter",
+			in:   "---\n  \n\n---\n# Content\n",
 			want: "---\npresentationID: new-id\n---\n# Content\n",
+		},
+		{
+			name: "comment-only section is the first slide",
+			in:   "---\n# Title slide\n---\n# Content\n",
+			want: "---\npresentationID: new-id\n---\n# Title slide\n---\n# Content\n",
+		},
+		{
+			name: "comment-only section with several headings",
+			in:   "---\n\n# Title slide\n\n## Subtitle\n\n---\n\n# Content\n",
+			want: "---\npresentationID: new-id\n---\n\n# Title slide\n\n## Subtitle\n\n---\n\n# Content\n",
+		},
+		{
+			name: "section with no keys",
+			in:   "---\n{}\n\n---\n# Content\n",
+			want: "---\npresentationID: new-id\n---\n{}\n\n---\n# Content\n",
+		},
+		{
+			name: "comment and key",
+			in:   "---\n# comment\nauthor: John\n---\n# Content\n",
+			want: "---\nauthor: John\npresentationID: new-id\n---\n# Content\n",
 		},
 		{
 			name: "multi-line quoted value",
