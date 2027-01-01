@@ -39,8 +39,12 @@ func ApplyFrontmatterToMD(mdFile, title, presentationID string) (err error) {
 	body, normalizedBody := content, normalized
 
 	if stuffs := bytes.SplitN(normalized, []byte(sep), 3); len(stuffs) == 3 && len(stuffs[0]) == 0 {
-		if fm, ok := decodeFrontmatter(stuffs[1]); ok {
-			frontmatter = fm
+		var fm map[string]any
+		if err := yaml.Unmarshal(stuffs[1], &fm); err == nil && !isKeyless(stuffs[1]) {
+			// fm is nil when the frontmatter is blank.
+			if fm != nil {
+				frontmatter = fm
+			}
 			normalizedBody = stuffs[2]
 			// +2 for the opening and closing delimiter lines.
 			body = skipLines(content, bytes.Count(stuffs[1], []byte("\n"))+2)
@@ -91,23 +95,17 @@ func ApplyFrontmatterToMD(mdFile, title, presentationID string) (err error) {
 	return nil
 }
 
-// decodeFrontmatter decodes the section between the first two delimiters.
-// It returns false when the section is not frontmatter and belongs to the body.
-// A section with only YAML comments is not frontmatter, because "# Title slide"
-// is also a Markdown heading and dropping it would lose a slide.
-func decodeFrontmatter(section []byte) (map[string]any, bool) {
+// isKeyless reports whether the section between the first two delimiters has
+// text but yields no key. Such a section belongs to the body, because a comment
+// like "# Title slide" is also a Markdown heading and dropping it would lose a slide.
+// A decode error does not make it keyless, because a map rejects some valid
+// mappings that Frontmatter accepts, such as one with an alias to a list as a key.
+func isKeyless(section []byte) bool {
+	if len(bytes.TrimSpace(section)) == 0 {
+		return false
+	}
 	var fields map[string]any
-	if err := yaml.Unmarshal(section, &fields); err != nil {
-		return nil, false
-	}
-	if len(fields) > 0 {
-		return fields, true
-	}
-	if len(bytes.TrimSpace(section)) > 0 {
-		return nil, false
-	}
-	// yaml.Unmarshal leaves fields nil here, and the caller adds keys to it.
-	return map[string]any{}, true
+	return yaml.Unmarshal(section, &fields) == nil && len(fields) == 0
 }
 
 // normalizeNewlines converts CRLF and CR to LF.

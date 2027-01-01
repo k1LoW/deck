@@ -132,6 +132,12 @@ func TestParse_FrontmatterDetection(t *testing.T) {
 			wantTitles:      [][]string{nil, {"Content"}},
 		},
 		{
+			name:            "alias to a list as a key",
+			in:              "---\nk: &k [a]\n*k : b\n---\n# Content\n",
+			wantFrontmatter: &Frontmatter{},
+			wantTitles:      [][]string{{"Content"}},
+		},
+		{
 			name:            "empty frontmatter",
 			in:              "---\n---\n# Content\n",
 			wantFrontmatter: &Frontmatter{},

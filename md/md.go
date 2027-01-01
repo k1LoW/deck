@@ -150,7 +150,7 @@ func Parse(baseDir string, b []byte, cfg *config.Config) (_ *MD, err error) {
 	if mayHaveFrontmatter {
 		stuff := bytes.SplitN(bytes.TrimPrefix(b, sep), sep, 2)
 		if len(stuff) == 2 {
-			if _, ok := decodeFrontmatter(stuff[0]); ok {
+			if !isKeyless(stuff[0]) {
 				var fm Frontmatter
 				if err := yaml.Unmarshal(stuff[0], &fm); err == nil {
 					frontmatter = &fm
