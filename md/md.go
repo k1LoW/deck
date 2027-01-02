@@ -150,11 +150,12 @@ func Parse(baseDir string, b []byte, cfg *config.Config) (_ *MD, err error) {
 	if mayHaveFrontmatter {
 		stuff := bytes.SplitN(bytes.TrimPrefix(b, sep), sep, 2)
 		if len(stuff) == 2 {
-			frontmatter = &Frontmatter{}
-			if err := yaml.Unmarshal(stuff[0], frontmatter); err == nil {
-				b = stuff[1]
-			} else {
-				frontmatter = nil
+			if !isKeyless(stuff[0]) {
+				var fm Frontmatter
+				if err := yaml.Unmarshal(stuff[0], &fm); err == nil {
+					frontmatter = &fm
+					b = stuff[1]
+				}
 			}
 		}
 	}
@@ -834,10 +835,15 @@ func toFragments(baseDir string, b []byte, n ast.Node, seedFragment deck.Fragmen
 			if err != nil {
 				return nil, nil, err
 			}
+			// A code span has one child per line. As CommonMark says, line endings in it become spaces.
+			var value strings.Builder
+			for _, child := range children {
+				value.WriteString(child.Value)
+			}
 			frags = append(frags, &fragment{
 				SoftLineBreak: children[0].SoftLineBreak,
 				Fragment: &deck.Fragment{
-					Value:     children[0].Value,
+					Value:     strings.ReplaceAll(value.String(), "\n", " "),
 					Link:      children[0].Link,
 					Bold:      children[0].Bold,
 					Italic:    children[0].Italic,
@@ -850,20 +856,22 @@ func toFragments(baseDir string, b []byte, n ast.Node, seedFragment deck.Fragmen
 			if err != nil {
 				return nil, nil, err
 			}
-			frags = append(frags, &fragment{
-				SoftLineBreak: children[0].SoftLineBreak,
-				// Previously, Bold, Italic, and Code were used as flags to control styles. However, to ensure
-				// consistency with raw HTML tags, we will now simply assign StyleName instead of adding new flag fields.
-				Fragment: &deck.Fragment{
-					Value:  children[0].Value,
-					Link:   children[0].Link,
-					Bold:   children[0].Bold,
-					Italic: children[0].Italic,
-					Code:   children[0].Code,
-					// The GFM specification states that Strikethrough corresponds to the `del` tag, not the `s` tag,
-					// and goldmark's implementation follows this. Therefore, the style name should also be `del`.
-					StyleName: deck.StyleDel,
-				}})
+			for _, child := range children {
+				frags = append(frags, &fragment{
+					SoftLineBreak: child.SoftLineBreak,
+					// Previously, Bold, Italic, and Code were used as flags to control styles. However, to ensure
+					// consistency with raw HTML tags, we will now simply assign StyleName instead of adding new flag fields.
+					Fragment: &deck.Fragment{
+						Value:  child.Value,
+						Link:   child.Link,
+						Bold:   child.Bold,
+						Italic: child.Italic,
+						Code:   child.Code,
+						// The GFM specification states that Strikethrough corresponds to the `del` tag, not the `s` tag,
+						// and goldmark's implementation follows this. Therefore, the style name should also be `del`.
+						StyleName: deck.StyleDel,
+					}})
+			}
 			images = append(images, childImages...)
 		default:
 			// For all other node types, return a newline to match original behavior
