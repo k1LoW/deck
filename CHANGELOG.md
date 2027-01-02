@@ -1,5 +1,16 @@
 # Changelog
 
+## [v1.24.9](https://github.com/k1LoW/deck/compare/v1.24.8...v1.24.9) - 2027-01-02
+
+### Fix bug 🐛
+- fix: handle line endings and empty frontmatter in ApplyFrontmatterToMD by @k1LoW in https://github.com/k1LoW/deck/pull/594
+- fix: keep a comment-only leading section as the first slide by @k1LoW in https://github.com/k1LoW/deck/pull/595
+- fix: keep all text in strikethrough and code spans by @draarivpatel-ui in https://github.com/k1LoW/deck/pull/590
+### Other Changes
+- fix: recognize CRLF frontmatter in ApplyFrontmatterToMD by @Paradoxicaly in https://github.com/k1LoW/deck/pull/591
+- chore(deps): bump the dependencies group with 2 updates by @dependabot[bot] in https://github.com/k1LoW/deck/pull/592
+- chore(deps): bump the dependencies group across 1 directory with 4 updates by @dependabot[bot] in https://github.com/k1LoW/deck/pull/589
+
 ## [v1.24.8](https://github.com/k1LoW/deck/compare/v1.24.7...v1.24.8) - 2026-12-11
 
 ### Fix bug 🐛
